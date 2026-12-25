@@ -804,7 +804,7 @@ export default function RealisticBlackHole() {
                 letterSpacing: "-0.02em",
               }}
             >
-              {activePreset === "custom" ? "Relativistic Black Hole" : currentPresetObj.label}
+              {activePreset === "custom" ? "Faizal's Black Hole Simulator" : currentPresetObj.label}
             </h1>
             <p style={{ marginTop: "2px", fontSize: "11px", color: "#a1a1aa" }}>
               {currentPresetObj.subtitle}

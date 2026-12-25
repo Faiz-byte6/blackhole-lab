@@ -3,17 +3,29 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { RotateCcw, Eye, EyeOff, Share2, Sparkles, Maximize2 } from "lucide-react";
+import {
+  RotateCcw,
+  Eye,
+  EyeOff,
+  Share2,
+  Sparkles,
+  Maximize2,
+  Play,
+  Pause,
+  Zap,
+  ArrowDownCircle,
+} from "lucide-react";
 
 type PresetId = "custom" | "sgrA" | "gargantua" | "m87";
 
 interface BlackHolePreset {
   id: PresetId;
   label: string;
-  massSolar: number; // Real solar masses for telemetry
-  visualMass: number; // 1–100 scale for 3D visual sizing
+  massSolar: number;
+  visualMass: number;
   spinSpeed: number;
   lensing: number;
+  jetsDefault: boolean;
   subtitle: string;
 }
 
@@ -25,6 +37,7 @@ const PRESETS: BlackHolePreset[] = [
     visualMass: 15,
     spinSpeed: 1.2,
     lensing: 1.0,
+    jetsDefault: false,
     subtitle: "Interactive Sandbox",
   },
   {
@@ -34,6 +47,7 @@ const PRESETS: BlackHolePreset[] = [
     visualMass: 32,
     spinSpeed: 2.6,
     lensing: 1.15,
+    jetsDefault: false,
     subtitle: "Milky Way Center · Spin 0.90",
   },
   {
@@ -43,6 +57,7 @@ const PRESETS: BlackHolePreset[] = [
     visualMass: 62,
     spinSpeed: 3.4,
     lensing: 1.45,
+    jetsDefault: false,
     subtitle: "Interstellar · Spin 0.998 (lore)",
   },
   {
@@ -52,7 +67,8 @@ const PRESETS: BlackHolePreset[] = [
     visualMass: 96,
     spinSpeed: 1.8,
     lensing: 1.3,
-    subtitle: "Messier 87 · 6.5B M☉",
+    jetsDefault: true,
+    subtitle: "Messier 87 · 6.5B M☉ + Polar Jets",
   },
 ];
 
@@ -73,16 +89,37 @@ export default function RealisticBlackHole() {
   const mountRef = useRef<HTMLDivElement>(null);
 
   const [activePreset, setActivePreset] = useState<PresetId>("custom");
-  const [solarMasses, setSolarMasses] = useState(15); // Visual slider (1–100)
+  const [solarMasses, setSolarMasses] = useState(15);
   const [spinSpeed, setSpinSpeed] = useState(1.2);
   const [lensingIntensity, setLensingIntensity] = useState(1.0);
   const [showHUD, setShowHUD] = useState(true);
   const [copied, setCopied] = useState(false);
 
-  const stateRef = useRef({ solarMasses, spinSpeed, lensingIntensity });
+  // Upgrade 1 & 2 States
+  const [autoOrbit, setAutoOrbit] = useState(false);
+  const [showJets, setShowJets] = useState(false);
+  const [timeDilationText, setTimeDilationText] = useState("1.04×");
+  const [probeActive, setProbeActive] = useState(false);
+
+  const stateRef = useRef({
+    solarMasses,
+    spinSpeed,
+    lensingIntensity,
+    autoOrbit,
+    showJets,
+  });
   useEffect(() => {
-    stateRef.current = { solarMasses, spinSpeed, lensingIntensity };
-  }, [solarMasses, spinSpeed, lensingIntensity]);
+    stateRef.current = {
+      solarMasses,
+      spinSpeed,
+      lensingIntensity,
+      autoOrbit,
+      showJets,
+    };
+  }, [solarMasses, spinSpeed, lensingIntensity, autoOrbit, showJets]);
+
+  // Ref to trigger probe drop inside Three.js loop
+  const dropProbeTriggerRef = useRef<(() => void) | null>(null);
 
   const currentPresetObj = PRESETS.find((p) => p.id === activePreset) || PRESETS[0];
   const displayMassSolar =
@@ -90,13 +127,13 @@ export default function RealisticBlackHole() {
 
   const rsKm = displayMassSolar * 2.9532;
   const photonSphereKm = rsKm * 1.5;
-  const iscoKm = rsKm * 3.0;
 
   const applyPreset = (preset: BlackHolePreset) => {
     setActivePreset(preset.id);
     setSolarMasses(preset.visualMass);
     setSpinSpeed(preset.spinSpeed);
     setLensingIntensity(preset.lensing);
+    setShowJets(preset.jetsDefault);
   };
 
   useEffect(() => {
@@ -124,15 +161,18 @@ export default function RealisticBlackHole() {
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.05;
-    controls.minDistance = 5;
+    controls.minDistance = 4.2;
     controls.maxDistance = 40;
     controls.enablePan = false;
+    controls.autoRotateSpeed = 1.4;
 
+    // 1. Event Horizon
     const horizonGeo = new THREE.SphereGeometry(1.6, 64, 64);
     const horizonMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
     const eventHorizon = new THREE.Mesh(horizonGeo, horizonMat);
     scene.add(eventHorizon);
 
+    // 2. Photon Ring
     const photonGeo = new THREE.RingGeometry(1.61, 1.72, 128);
     const photonMat = new THREE.MeshBasicMaterial({
       color: 0xffd27d,
@@ -144,6 +184,7 @@ export default function RealisticBlackHole() {
     const photonRing = new THREE.Mesh(photonGeo, photonMat);
     scene.add(photonRing);
 
+    // 3. Gravitational Lensing Halo
     const lensCanvas = document.createElement("canvas");
     lensCanvas.width = 512;
     lensCanvas.height = 512;
@@ -168,6 +209,76 @@ export default function RealisticBlackHole() {
     lensSprite.scale.set(9.5, 9.5, 1);
     scene.add(lensSprite);
 
+    // 4. Relativistic Polar Jets (Twin Plasma Beams)
+    const jetCount = 1800;
+    const jetPos = new Float32Array(jetCount * 3);
+    const jetCol = new Float32Array(jetCount * 3);
+    const jetSpeed = new Float32Array(jetCount);
+    const jetDir = new Float32Array(jetCount);
+
+    for (let i = 0; i < jetCount; i++) {
+      const dir = i % 2 === 0 ? 1 : -1;
+      const h = 1.6 + Math.random() * 14;
+      const spread = 0.08 + (h / 14) * 1.15;
+      const angle = Math.random() * Math.PI * 2;
+      const rad = Math.random() * spread;
+
+      jetDir[i] = dir;
+      jetSpeed[i] = 6 + Math.random() * 10;
+
+      jetPos[i * 3] = Math.cos(angle) * rad;
+      jetPos[i * 3 + 1] = dir * h;
+      jetPos[i * 3 + 2] = Math.sin(angle) * rad;
+
+      const fade = 1 - h / 16;
+      jetCol[i * 3] = 0.45 + 0.55 * fade;
+      jetCol[i * 3 + 1] = 0.72 + 0.28 * fade;
+      jetCol[i * 3 + 2] = 1.0;
+    }
+
+    const jetGeo = new THREE.BufferGeometry();
+    jetGeo.setAttribute("position", new THREE.BufferAttribute(jetPos, 3));
+    jetGeo.setAttribute("color", new THREE.BufferAttribute(jetCol, 3));
+    const jetMat = new THREE.PointsMaterial({
+      size: 0.14,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.75,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const polarJets = new THREE.Points(jetGeo, jetMat);
+    polarJets.visible = false;
+    scene.add(polarJets);
+
+    // 5. Spaghettification Probe
+    const probeGeo = new THREE.SphereGeometry(0.18, 24, 24);
+    const probeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const probeMesh = new THREE.Mesh(probeGeo, probeMat);
+    probeMesh.visible = false;
+    scene.add(probeMesh);
+
+    const probeState = {
+      active: false,
+      r: 12,
+      angle: 0.4,
+      height: 1.5,
+      progress: 0,
+    };
+
+    dropProbeTriggerRef.current = () => {
+      probeState.active = true;
+      probeState.r = 12.5;
+      probeState.angle = Math.atan2(camera.position.z, camera.position.x) + 0.65;
+      probeState.height = 1.4;
+      probeState.progress = 0;
+      probeMesh.visible = true;
+      probeMesh.scale.set(1, 1, 1);
+      probeMat.color.setHex(0x38bdf8);
+      setProbeActive(true);
+    };
+
+    // 6. Accretion Disk with Dynamic Doppler Beaming
     const buildDisk = (count: number, innerR: number, outerR: number, verticalWarp: number) => {
       const geo = new THREE.BufferGeometry();
       const positions = new Float32Array(count * 3);
@@ -175,10 +286,7 @@ export default function RealisticBlackHole() {
       const radii = new Float32Array(count);
       const angles = new Float32Array(count);
       const speeds = new Float32Array(count);
-
-      const cHot = new THREE.Color("#fff7e6");
-      const cMid = new THREE.Color("#ff8c1a");
-      const cCool = new THREE.Color("#5c1600");
+      const tempFactor = new Float32Array(count);
 
       for (let i = 0; i < count; i++) {
         const tRand = Math.pow(Math.random(), 1.8);
@@ -189,18 +297,15 @@ export default function RealisticBlackHole() {
         radii[i] = r;
         angles[i] = theta;
         speeds[i] = 2.4 / Math.pow(r, 1.35);
+        tempFactor[i] = tRand;
 
         positions[i * 3] = Math.cos(theta) * r;
         positions[i * 3 + 1] = h;
         positions[i * 3 + 2] = Math.sin(theta) * r;
 
-        const c =
-          tRand < 0.3
-            ? cHot.clone().lerp(cMid, tRand / 0.3)
-            : cMid.clone().lerp(cCool, (tRand - 0.3) / 0.7);
-        colors[i * 3] = c.r;
-        colors[i * 3 + 1] = c.g;
-        colors[i * 3 + 2] = c.b;
+        colors[i * 3] = 1.0;
+        colors[i * 3 + 1] = 0.7;
+        colors[i * 3 + 2] = 0.3;
       }
 
       geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -210,12 +315,12 @@ export default function RealisticBlackHole() {
         size: 0.09,
         vertexColors: true,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.88,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
 
-      return { points: new THREE.Points(geo, mat), geo, radii, angles, speeds, count };
+      return { points: new THREE.Points(geo, mat), geo, radii, angles, speeds, tempFactor, count };
     };
 
     const mainDisk = buildDisk(6000, 2.05, 8.8, 1.0);
@@ -226,6 +331,7 @@ export default function RealisticBlackHole() {
     warpedArc.points.rotation.x = Math.PI / 2 - 0.15;
     scene.add(warpedArc.points);
 
+    // 7. Background Starfield
     const starCount = 2500;
     const starPos = new Float32Array(starCount * 3);
     const starColors = new Float32Array(starCount * 3);
@@ -260,8 +366,11 @@ export default function RealisticBlackHole() {
     const stars = new THREE.Points(starGeo, starMat);
     scene.add(stars);
 
-    let animId: number;
+    const camDir = new THREE.Vector3();
+    const velVec = new THREE.Vector3();
     let lastTime = performance.now();
+    let lastDilationUpdate = 0;
+    let animId: number;
 
     const animate = () => {
       animId = requestAnimationFrame(animate);
@@ -269,38 +378,148 @@ export default function RealisticBlackHole() {
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
 
-      const { solarMasses: mass, spinSpeed: speed, lensingIntensity: lens } = stateRef.current;
+      const {
+        solarMasses: mass,
+        spinSpeed: speed,
+        lensingIntensity: lens,
+        autoOrbit: orbitOn,
+        showJets: jetsOn,
+      } = stateRef.current;
 
+      controls.autoRotate = orbitOn;
       controls.update();
 
       const scaleFactor = 0.65 + (mass / 100) * 1.15;
+      const horizonR = 1.6 * scaleFactor;
       eventHorizon.scale.setScalar(scaleFactor);
       photonRing.scale.setScalar(scaleFactor);
       photonRing.quaternion.copy(camera.quaternion);
 
+      // Update Gravitational Time Dilation readout (throttled to ~6 Hz)
+      if (now - lastDilationUpdate > 160) {
+        lastDilationUpdate = now;
+        const camDist = camera.position.length();
+        const rsEffective = horizonR * 1.9;
+        const ratio = Math.min(0.996, rsEffective / Math.max(camDist, rsEffective + 0.02));
+        const gamma = 1 / Math.sqrt(1 - ratio);
+        if (gamma >= 3.2) {
+          const years = (gamma - 2.2) * 1.8;
+          setTimeDilationText(`1 hr = ${years.toFixed(1)} yrs`);
+        } else {
+          setTimeDilationText(`${gamma.toFixed(2)}×`);
+        }
+      }
+
+      // Update Lensing Glow
       const lensSize = (8.5 + (mass / 100) * 5.5) * lens;
       lensSprite.scale.set(lensSize, lensSize, 1);
       lensMat.opacity = Math.min(0.95, 0.5 + lens * 0.35);
 
+      // Update Relativistic Polar Jets
+      polarJets.visible = jetsOn;
+      if (jetsOn) {
+        const jPos = jetGeo.attributes.position.array as Float32Array;
+        for (let i = 0; i < jetCount; i++) {
+          let y = jPos[i * 3 + 1] + jetDir[i] * jetSpeed[i] * dt * (0.7 + speed * 0.25);
+          if (Math.abs(y) > 15.5) {
+            y = jetDir[i] * (horizonR * 0.95);
+          }
+          jPos[i * 3 + 1] = y;
+        }
+        jetGeo.attributes.position.needsUpdate = true;
+        polarJets.rotation.y += dt * 0.6;
+      }
+
+      // Update Spaghettification Probe
+      if (probeState.active) {
+        probeState.progress += dt * 0.34;
+        const pull = 1 + (1 / Math.max(probeState.r - horizonR * 0.7, 0.8)) * 2.2;
+        probeState.r -= dt * 2.1 * pull;
+        probeState.angle += dt * (1.2 + pull * 0.85);
+        probeState.height *= Math.max(0, 1 - dt * 1.2);
+
+        const px = Math.cos(probeState.angle) * probeState.r;
+        const pz = Math.sin(probeState.angle) * probeState.r;
+        probeMesh.position.set(px, probeState.height, pz);
+        probeMesh.lookAt(0, 0, 0);
+
+        // Stretch toward black hole (spaghettification)
+        const stretch = 1 + Math.max(0, (7.5 - probeState.r) * 1.45);
+        const squish = Math.max(0.28, 1 / Math.sqrt(stretch));
+        probeMesh.scale.set(squish, squish, stretch);
+
+        // Gravitational redshift: Cyan -> Orange -> Deep Red
+        const closeness = Math.min(1, Math.max(0, 1 - (probeState.r - horizonR) / 8));
+        if (closeness < 0.5) {
+          probeMat.color.setRGB(
+            0.22 + closeness * 1.56,
+            0.74 - closeness * 0.32,
+            0.97 - closeness * 1.75
+          );
+        } else {
+          const t2 = (closeness - 0.5) * 2;
+          probeMat.color.setRGB(1.0 - t2 * 0.45, 0.58 - t2 * 0.5, 0.1 * (1 - t2));
+        }
+
+        if (probeState.r <= horizonR * 1.02) {
+          probeState.active = false;
+          probeMesh.visible = false;
+          setProbeActive(false);
+        }
+      }
+
+      // Compute camera direction for Doppler Beaming
+      camera.getWorldDirection(camDir).normalize();
+
+      // Animate Main Disk with Doppler Shift
       const mPos = mainDisk.geo.attributes.position.array as Float32Array;
+      const mCol = mainDisk.geo.attributes.color.array as Float32Array;
       for (let i = 0; i < mainDisk.count; i++) {
         mainDisk.angles[i] += mainDisk.speeds[i] * speed * (0.7 + mass / 60) * dt * 2.2;
+        const a = mainDisk.angles[i];
         const r = mainDisk.radii[i] * (0.85 + scaleFactor * 0.28);
-        mPos[i * 3] = Math.cos(mainDisk.angles[i]) * r;
-        mPos[i * 3 + 2] = Math.sin(mainDisk.angles[i]) * r;
+        const cosA = Math.cos(a);
+        const sinA = Math.sin(a);
+        mPos[i * 3] = cosA * r;
+        mPos[i * 3 + 2] = sinA * r;
+
+        // Tangent velocity vector (-sinA, 0, cosA) dotted against camera view
+        velVec.set(-sinA, 0, cosA);
+        const doppler = -velVec.dot(camDir); // +1 moving toward camera, -1 moving away
+        const t = mainDisk.tempFactor[i];
+        const beam = Math.max(0.32, Math.min(1.55, 1.0 + doppler * 0.52));
+
+        // Hot inner edge white-blue when approaching; cool red-orange when receding
+        if (doppler > 0) {
+          mCol[i * 3] = Math.min(1, (0.95 + 0.05 * (1 - t)) * beam);
+          mCol[i * 3 + 1] = Math.min(1, (0.62 + 0.35 * (1 - t) + doppler * 0.28) * beam);
+          mCol[i * 3 + 2] = Math.min(1, (0.28 + 0.45 * (1 - t) + doppler * 0.55) * beam);
+        } else {
+          mCol[i * 3] = Math.min(1, (0.95 - t * 0.35) * beam);
+          mCol[i * 3 + 1] = Math.min(1, (0.42 - t * 0.28) * beam);
+          mCol[i * 3 + 2] = Math.min(1, (0.12 - t * 0.08) * beam);
+        }
       }
       mainDisk.geo.attributes.position.needsUpdate = true;
+      mainDisk.geo.attributes.color.needsUpdate = true;
 
+      // Animate Secondary Lensed Arc
       warpedArc.points.quaternion.copy(camera.quaternion);
       warpedArc.points.rotateX(Math.PI / 2 - 0.12);
       const wPos = warpedArc.geo.attributes.position.array as Float32Array;
+      const wCol = warpedArc.geo.attributes.color.array as Float32Array;
       for (let i = 0; i < warpedArc.count; i++) {
         warpedArc.angles[i] += warpedArc.speeds[i] * speed * 1.4 * dt * 2.0;
         const r = warpedArc.radii[i] * scaleFactor * (0.8 + lens * 0.25);
         wPos[i * 3] = Math.cos(warpedArc.angles[i]) * r;
         wPos[i * 3 + 2] = Math.sin(warpedArc.angles[i]) * r;
+        const t = warpedArc.tempFactor[i];
+        wCol[i * 3] = 1.0 - t * 0.2;
+        wCol[i * 3 + 1] = 0.78 - t * 0.45;
+        wCol[i * 3 + 2] = 0.42 - t * 0.32;
       }
       warpedArc.geo.attributes.position.needsUpdate = true;
+      warpedArc.geo.attributes.color.needsUpdate = true;
 
       stars.rotation.y += 0.00018;
       renderer.render(scene, camera);
@@ -419,11 +638,11 @@ export default function RealisticBlackHole() {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(3, minmax(72px, 1fr))",
+              gridTemplateColumns: "repeat(3, minmax(76px, 1fr))",
               gap: "8px",
               borderRadius: "10px",
               border: "1px solid rgba(255,255,255,0.12)",
-              backgroundColor: "rgba(9,9,11,0.65)",
+              backgroundColor: "rgba(9,9,11,0.68)",
               padding: "8px 12px",
               backdropFilter: "blur(12px)",
             }}
@@ -446,10 +665,10 @@ export default function RealisticBlackHole() {
             </div>
             <div>
               <p style={{ margin: 0, fontSize: "9px", textTransform: "uppercase", color: "#a1a1aa" }}>
-                ISCO
+                Time Flow
               </p>
-              <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "12px", fontWeight: 600, color: "#f4f4f5" }}>
-                {formatDistance(iscoKm)}
+              <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "12px", fontWeight: 600, color: "#38bdf8" }}>
+                {timeDilationText}
               </p>
             </div>
           </div>
@@ -460,7 +679,7 @@ export default function RealisticBlackHole() {
       <div
         style={{
           position: "fixed",
-          bottom: "max(16px, env(safe-area-inset-bottom))",
+          bottom: "max(14px, env(safe-area-inset-bottom))",
           left: "12px",
           right: "12px",
           zIndex: 20,
@@ -468,7 +687,7 @@ export default function RealisticBlackHole() {
           maxWidth: "520px",
           borderRadius: "16px",
           border: "1px solid rgba(255,255,255,0.12)",
-          backgroundColor: "rgba(9,9,11,0.82)",
+          backgroundColor: "rgba(9,9,11,0.84)",
           padding: "12px 14px",
           boxShadow: "0 20px 50px rgba(0,0,0,0.65)",
           backdropFilter: "blur(16px)",
@@ -480,7 +699,7 @@ export default function RealisticBlackHole() {
             display: "grid",
             gridTemplateColumns: "repeat(4, 1fr)",
             gap: "6px",
-            marginBottom: "12px",
+            marginBottom: "8px",
           }}
         >
           {PRESETS.map((preset) => {
@@ -509,6 +728,90 @@ export default function RealisticBlackHole() {
               </button>
             );
           })}
+        </div>
+
+        {/* Action Lab Toggles Row */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(3, 1fr)",
+            gap: "6px",
+            marginBottom: "10px",
+          }}
+        >
+          <button
+            onClick={() => setAutoOrbit((v) => !v)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "5px",
+              borderRadius: "8px",
+              border: autoOrbit
+                ? "1px solid rgba(56, 189, 248, 0.65)"
+                : "1px solid rgba(255, 255, 255, 0.1)",
+              backgroundColor: autoOrbit
+                ? "rgba(56, 189, 248, 0.18)"
+                : "rgba(255, 255, 255, 0.06)",
+              color: autoOrbit ? "#7dd3fc" : "#d4d4d8",
+              padding: "6px 4px",
+              fontSize: "11px",
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
+          >
+            {autoOrbit ? <Pause size={12} /> : <Play size={12} />}
+            {autoOrbit ? "Orbiting" : "Auto-Orbit"}
+          </button>
+
+          <button
+            onClick={() => setShowJets((v) => !v)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "5px",
+              borderRadius: "8px",
+              border: showJets
+                ? "1px solid rgba(96, 165, 250, 0.7)"
+                : "1px solid rgba(255, 255, 255, 0.1)",
+              backgroundColor: showJets
+                ? "rgba(59, 130, 246, 0.22)"
+                : "rgba(255, 255, 255, 0.06)",
+              color: showJets ? "#93c5fd" : "#d4d4d8",
+              padding: "6px 4px",
+              fontSize: "11px",
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
+          >
+            <Zap size={12} /> Polar Jets
+          </button>
+
+          <button
+            onClick={() => dropProbeTriggerRef.current?.()}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "5px",
+              borderRadius: "8px",
+              border: probeActive
+                ? "1px solid rgba(251, 113, 133, 0.75)"
+                : "1px solid rgba(255, 255, 255, 0.1)",
+              backgroundColor: probeActive
+                ? "rgba(244, 63, 94, 0.22)"
+                : "rgba(255, 255, 255, 0.06)",
+              color: probeActive ? "#fda4af" : "#d4d4d8",
+              padding: "6px 4px",
+              fontSize: "11px",
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
+          >
+            <ArrowDownCircle size={12} />
+            {probeActive ? "Falling..." : "Drop Probe"}
+          </button>
         </div>
 
         {/* Sliders */}
@@ -570,8 +873,8 @@ export default function RealisticBlackHole() {
           </div>
         </div>
 
-        {/* Action Buttons */}
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "12px" }}>
+        {/* Utility Buttons */}
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "10px" }}>
           <button
             onClick={() => applyPreset(PRESETS[0])}
             style={{

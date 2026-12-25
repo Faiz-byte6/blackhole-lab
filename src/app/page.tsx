@@ -15,7 +15,8 @@ import {
   Pause,
   Zap,
   Globe,
-  
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 
 type PresetId = "custom" | "sgrA" | "gargantua" | "m87";
@@ -344,6 +345,75 @@ export default function RealisticBlackHole() {
   const [showJets, setShowJets] = useState(false);
   const [timeDilationText, setTimeDilationText] = useState("1.04×");
   const [earthActive, setEarthActive] = useState(false);
+
+  // Live Web Audio Black Hole Drone
+  const [soundOn, setSoundOn] = useState(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const droneOscRef = useRef<OscillatorNode | null>(null);
+  const subOscRef = useRef<OscillatorNode | null>(null);
+
+  const toggleSound = () => {
+    if (!soundOn) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = audioCtxRef.current ?? new AudioCtx();
+      audioCtxRef.current = ctx;
+
+      if (ctx.state === "suspended") ctx.resume();
+
+      const masterGain = ctx.createGain();
+      masterGain.gain.setValueAtTime(0.001, ctx.currentTime);
+      masterGain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 1.2);
+      masterGain.connect(ctx.destination);
+
+      const drone = ctx.createOscillator();
+      drone.type = "sine";
+      drone.frequency.value = 56 - (solarMasses / 100) * 20 + spinSpeed * 2.2;
+      drone.connect(masterGain);
+      drone.start();
+
+      const sub = ctx.createOscillator();
+      sub.type = "triangle";
+      sub.frequency.value = drone.frequency.value * 1.49;
+      const subFilter = ctx.createBiquadFilter();
+      subFilter.type = "lowpass";
+      subFilter.frequency.value = 110;
+      sub.connect(subFilter);
+      subFilter.connect(masterGain);
+      sub.start();
+
+      droneOscRef.current = drone;
+      subOscRef.current = sub;
+      setSoundOn(true);
+    } else {
+      droneOscRef.current?.stop();
+      subOscRef.current?.stop();
+      droneOscRef.current = null;
+      subOscRef.current = null;
+      setSoundOn(false);
+    }
+  };
+
+  useEffect(() => {
+    if (soundOn && droneOscRef.current && subOscRef.current && audioCtxRef.current) {
+      const baseFreq = 56 - (solarMasses / 100) * 20 + spinSpeed * 2.2;
+      droneOscRef.current.frequency.setTargetAtTime(baseFreq, audioCtxRef.current.currentTime, 0.25);
+      subOscRef.current.frequency.setTargetAtTime(
+        baseFreq * 1.49,
+        audioCtxRef.current.currentTime,
+        0.25
+      );
+    }
+  }, [solarMasses, spinSpeed, soundOn]);
+
+  useEffect(() => {
+    return () => {
+      droneOscRef.current?.stop();
+      subOscRef.current?.stop();
+      audioCtxRef.current?.close?.();
+    };
+  }, []);
 
   const stateRef = useRef({
     solarMasses,
@@ -931,7 +1001,7 @@ export default function RealisticBlackHole() {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(3, 1fr)",
+            gridTemplateColumns: "repeat(4, 1fr)",
             gap: "6px",
             marginBottom: "10px",
           }}
@@ -942,7 +1012,7 @@ export default function RealisticBlackHole() {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              gap: "5px",
+              gap: "4px",
               borderRadius: "8px",
               border: autoOrbit
                 ? "1px solid rgba(56, 189, 248, 0.65)"
@@ -951,14 +1021,14 @@ export default function RealisticBlackHole() {
                 ? "rgba(56, 189, 248, 0.18)"
                 : "rgba(255, 255, 255, 0.06)",
               color: autoOrbit ? "#7dd3fc" : "#d4d4d8",
-              padding: "6px 4px",
-              fontSize: "11px",
+              padding: "6px 2px",
+              fontSize: "10px",
               fontWeight: 500,
               cursor: "pointer",
             }}
           >
             {autoOrbit ? <Pause size={12} /> : <Play size={12} />}
-            {autoOrbit ? "Orbiting" : "Auto-Orbit"}
+            {autoOrbit ? "Orbiting" : "Orbit"}
           </button>
 
           <button
@@ -967,7 +1037,7 @@ export default function RealisticBlackHole() {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              gap: "5px",
+              gap: "4px",
               borderRadius: "8px",
               border: showJets
                 ? "1px solid rgba(96, 165, 250, 0.7)"
@@ -976,13 +1046,13 @@ export default function RealisticBlackHole() {
                 ? "rgba(59, 130, 246, 0.22)"
                 : "rgba(255, 255, 255, 0.06)",
               color: showJets ? "#93c5fd" : "#d4d4d8",
-              padding: "6px 4px",
-              fontSize: "11px",
+              padding: "6px 2px",
+              fontSize: "10px",
               fontWeight: 500,
               cursor: "pointer",
             }}
           >
-            <Zap size={12} /> Polar Jets
+            <Zap size={12} /> Jets
           </button>
 
           <button
@@ -991,7 +1061,7 @@ export default function RealisticBlackHole() {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              gap: "5px",
+              gap: "4px",
               borderRadius: "8px",
               border: earthActive
                 ? "1px solid rgba(251, 113, 133, 0.75)"
@@ -1000,14 +1070,39 @@ export default function RealisticBlackHole() {
                 ? "rgba(244, 63, 94, 0.22)"
                 : "rgba(255, 255, 255, 0.06)",
               color: earthActive ? "#fda4af" : "#d4d4d8",
-              padding: "6px 4px",
-              fontSize: "11px",
+              padding: "6px 2px",
+              fontSize: "10px",
               fontWeight: 500,
               cursor: "pointer",
             }}
           >
             <Globe size={12} />
             {earthActive ? "Falling..." : "Drop Earth"}
+          </button>
+
+          <button
+            onClick={toggleSound}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "4px",
+              borderRadius: "8px",
+              border: soundOn
+                ? "1px solid rgba(52, 211, 153, 0.75)"
+                : "1px solid rgba(255, 255, 255, 0.1)",
+              backgroundColor: soundOn
+                ? "rgba(16, 185, 129, 0.2)"
+                : "rgba(255, 255, 255, 0.06)",
+              color: soundOn ? "#6ee7b7" : "#d4d4d8",
+              padding: "6px 2px",
+              fontSize: "10px",
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
+          >
+            {soundOn ? <Volume2 size={12} /> : <VolumeX size={12} />}
+            {soundOn ? "On" : "Sound"}
           </button>
         </div>
 

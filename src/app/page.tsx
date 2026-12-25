@@ -38,7 +38,7 @@ const PRESETS: BlackHolePreset[] = [
     spinSpeed: 1.2,
     lensing: 1.0,
     jetsDefault: false,
-    subtitle: "Interactive Sandbox",
+    subtitle: "Interactive Raymarched Sandbox",
   },
   {
     id: "sgrA",
@@ -85,6 +85,187 @@ function formatMass(m: number): string {
   return `${m} M☉`;
 }
 
+const VERTEX_SHADER = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+const FRAGMENT_SHADER = `
+  precision highp float;
+
+  uniform vec2 uResolution;
+  uniform float uTime;
+  uniform vec3 uCamPos;
+  uniform vec3 uCamRight;
+  uniform vec3 uCamUp;
+  uniform vec3 uCamForward;
+  uniform float uMass;
+  uniform float uSpin;
+  uniform float uLensing;
+
+  varying vec2 vUv;
+
+  // Fast 3D hash & value noise for volumetric plasma
+  float hash(vec3 p) {
+    p = fract(p * 0.3183099 + 0.1);
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+  }
+
+  float noise(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
+          mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+      mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+          mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+      f.z
+    );
+  }
+
+  float fbm(vec3 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+      v += a * noise(p);
+      p = p * 2.05 + vec3(13.1, 7.7, 5.3);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  // Procedural deep-space starfield & Milky Way dust band
+  vec3 starfield(vec3 dir) {
+    vec3 p = normalize(dir);
+    float band = exp(-abs(p.y * 2.8 + p.x * 0.5)) * 0.25;
+    float neb = fbm(p * 4.0) * band;
+    vec3 col = vec3(0.02, 0.03, 0.07) + vec3(0.18, 0.14, 0.28) * neb;
+
+    // Sharp pinpoint stars
+    vec3 cell = floor(p * 260.0);
+    float h = hash(cell);
+    if (h > 0.992) {
+      float b = smoothstep(0.992, 1.0, h) * 1.4;
+      vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.86, 0.68), hash(cell + 7.1));
+      col += tint * b;
+    }
+    return col;
+  }
+
+  // Relativistic blackbody color palette with Doppler shift
+  vec3 diskColor(float temp, float doppler) {
+    vec3 cHot = vec3(1.0, 0.96, 0.9);
+    vec3 cMid = vec3(1.0, 0.56, 0.14);
+    vec3 cCool = vec3(0.45, 0.1, 0.02);
+
+    vec3 base = temp > 0.5
+      ? mix(cMid, cHot, (temp - 0.5) * 2.0)
+      : mix(cCool, cMid, temp * 2.0);
+
+    // Approaching side shifts hotter/whiter-blue; receding side shifts dimmer/redder
+    vec3 blueShift = vec3(0.75, 0.9, 1.0);
+    vec3 redShift = vec3(1.0, 0.42, 0.18);
+    vec3 shift = doppler > 0.0
+      ? mix(vec3(1.0), blueShift, clamp(doppler * 0.55, 0.0, 0.65))
+      : mix(vec3(1.0), redShift, clamp(-doppler * 0.65, 0.0, 0.75));
+
+    float beaming = pow(max(0.28, 1.0 + doppler * 0.58), 1.6);
+    return base * shift * beaming;
+  }
+
+  void main() {
+    vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution.xy) / uResolution.y;
+    float fov = 1.05;
+    vec3 rd = normalize(uCamForward * fov + uCamRight * uv.x + uCamUp * uv.y);
+    vec3 ro = uCamPos;
+
+    float rs = 0.72 + (uMass / 100.0) * 1.15; // Event horizon radius
+    float innerR = rs * 1.65;
+    float outerR = rs * 5.2;
+
+    vec3 p = ro;
+    vec3 v = rd;
+    vec3 accColor = vec3(0.0);
+    float alpha = 0.0;
+    bool hitHorizon = false;
+    float minDist = 999.0;
+
+    float stepBase = 0.09 + rs * 0.02;
+
+    for (int i = 0; i < 88; i++) {
+      float r = length(p);
+      minDist = min(minDist, r);
+
+      if (r < rs * 1.01) {
+        hitHorizon = true;
+        break;
+      }
+
+      if (r > 36.0 && i > 12) break;
+
+      // Gravitational light bending (curved-space integration)
+      float force = (1.55 * rs * uLensing) / max(r * r * r, 0.01);
+      float stepSize = clamp(r * 0.085, stepBase * 0.45, 0.85);
+      v = normalize(v - p * force * stepSize);
+
+      vec3 nextP = p + v * stepSize;
+
+      // Volumetric accretion disk intersection (y = 0 plane)
+      float diskThickness = rs * 0.22 * (1.0 + 0.15 * (r / outerR));
+      if (abs(p.y) < diskThickness && r > innerR && r < outerR) {
+        float radialNorm = 1.0 - (r - innerR) / (outerR - innerR);
+        float angle = atan(p.z, p.x);
+
+        // Differential Keplerian swirl
+        float swirl = angle + uTime * uSpin * 1.35 / pow(max(r, 0.5), 0.75);
+        vec3 nPos = vec3(cos(swirl) * r * 1.1, p.y * 4.5, sin(swirl) * r * 1.1);
+        float gas = fbm(nPos + vec3(0.0, uTime * 0.18, 0.0));
+        float rings = 0.65 + 0.35 * sin(r * 9.5 - uTime * uSpin * 1.2 + gas * 4.0);
+
+        float verticalFade = smoothstep(diskThickness, 0.0, abs(p.y));
+        float edgeFade = smoothstep(innerR, innerR + rs * 0.28, r) * smoothstep(outerR, outerR - rs * 0.85, r);
+        float density = verticalFade * edgeFade * (0.45 + 0.85 * gas) * rings;
+
+        // Tangent velocity vector for Doppler beaming
+        vec3 tangent = normalize(vec3(-p.z, 0.0, p.x));
+        float doppler = -dot(tangent, v);
+
+        float temp = clamp(radialNorm * 0.9 + gas * 0.35, 0.0, 1.0);
+        vec3 col = diskColor(temp, doppler);
+
+        float sampleAlpha = density * stepSize * 2.1;
+        accColor += (1.0 - alpha) * col * sampleAlpha * 1.8;
+        alpha = min(1.0, alpha + sampleAlpha * 0.85);
+        if (alpha > 0.98) break;
+      }
+
+      p = nextP;
+    }
+
+    // Background warped starfield if ray escaped
+    vec3 finalCol = accColor;
+    if (!hitHorizon) {
+      vec3 bg = starfield(v);
+      finalCol += (1.0 - alpha) * bg;
+    }
+
+    // Razor-thin glowing photon ring near critical impact parameter
+    float photonRing = exp(-abs(minDist - rs * 1.48) * 18.0);
+    if (!hitHorizon) {
+      finalCol += vec3(1.0, 0.78, 0.42) * photonRing * 0.95;
+    }
+
+    // Soft ACES filmic tone mapping
+    finalCol = (finalCol * (2.51 * finalCol + 0.03)) / (finalCol * (2.43 * finalCol + 0.59) + 0.14);
+    gl_FragColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
+  }
+`;
+
 export default function RealisticBlackHole() {
   const mountRef = useRef<HTMLDivElement>(null);
 
@@ -95,7 +276,6 @@ export default function RealisticBlackHole() {
   const [showHUD, setShowHUD] = useState(true);
   const [copied, setCopied] = useState(false);
 
-  // Upgrade 1 & 2 States
   const [autoOrbit, setAutoOrbit] = useState(false);
   const [showJets, setShowJets] = useState(false);
   const [timeDilationText, setTimeDilationText] = useState("1.04×");
@@ -118,7 +298,23 @@ export default function RealisticBlackHole() {
     };
   }, [solarMasses, spinSpeed, lensingIntensity, autoOrbit, showJets]);
 
-  // Ref to trigger probe drop inside Three.js loop
+  // Read shared URL parameters on mount (?p=gargantua&m=62&s=3.4)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const p = params.get("p") as PresetId | null;
+    const m = Number(params.get("m"));
+    const s = Number(params.get("s"));
+
+    if (p && PRESETS.some((pr) => pr.id === p)) {
+      const preset = PRESETS.find((pr) => pr.id === p)!;
+      setActivePreset(preset.id);
+      setSolarMasses(m >= 1 && m <= 100 ? m : preset.visualMass);
+      setSpinSpeed(s >= 0.2 && s <= 4 ? s : preset.spinSpeed);
+      setLensingIntensity(preset.lensing);
+      setShowJets(preset.jetsDefault);
+    }
+  }, []);
+
   const dropProbeTriggerRef = useRef<(() => void) | null>(null);
 
   const currentPresetObj = PRESETS.find((p) => p.id === activePreset) || PRESETS[0];
@@ -142,75 +338,59 @@ export default function RealisticBlackHole() {
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#020205");
-
-    const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 1000);
-    camera.position.set(0, 3.2, 16);
-
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: "high-performance",
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.25;
+    // Keep pixelRatio balanced for smooth mobile raymarching
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.autoClear = false;
     container.appendChild(renderer.domElement);
+
+    // Camera & OrbitControls
+    const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 100);
+    camera.position.set(0, 2.2, 11.5);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.05;
-    controls.minDistance = 4.2;
-    controls.maxDistance = 40;
+    controls.minDistance = 3.8;
+    controls.maxDistance = 24;
     controls.enablePan = false;
-    controls.autoRotateSpeed = 1.4;
+    controls.autoRotateSpeed = 1.25;
 
-    // 1. Event Horizon
-    const horizonGeo = new THREE.SphereGeometry(1.6, 64, 64);
-    const horizonMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
-    const eventHorizon = new THREE.Mesh(horizonGeo, horizonMat);
-    scene.add(eventHorizon);
+    // 1. Background Fullscreen Shader Scene (GLSL Raymarched Black Hole)
+    const bgScene = new THREE.Scene();
+    const bgCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-    // 2. Photon Ring
-    const photonGeo = new THREE.RingGeometry(1.61, 1.72, 128);
-    const photonMat = new THREE.MeshBasicMaterial({
-      color: 0xffd27d,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-    });
-    const photonRing = new THREE.Mesh(photonGeo, photonMat);
-    scene.add(photonRing);
+    const uniforms = {
+      uResolution: { value: new THREE.Vector2(width * renderer.getPixelRatio(), height * renderer.getPixelRatio()) },
+      uTime: { value: 0 },
+      uCamPos: { value: new THREE.Vector3() },
+      uCamRight: { value: new THREE.Vector3() },
+      uCamUp: { value: new THREE.Vector3() },
+      uCamForward: { value: new THREE.Vector3() },
+      uMass: { value: stateRef.current.solarMasses },
+      uSpin: { value: stateRef.current.spinSpeed },
+      uLensing: { value: stateRef.current.lensingIntensity },
+    };
 
-    // 3. Gravitational Lensing Halo
-    const lensCanvas = document.createElement("canvas");
-    lensCanvas.width = 512;
-    lensCanvas.height = 512;
-    const lctx = lensCanvas.getContext("2d")!;
-    const grad = lctx.createRadialGradient(256, 256, 95, 256, 256, 250);
-    grad.addColorStop(0.0, "rgba(0,0,0,0)");
-    grad.addColorStop(0.28, "rgba(255, 220, 150, 0.85)");
-    grad.addColorStop(0.45, "rgba(255, 130, 30, 0.5)");
-    grad.addColorStop(0.75, "rgba(180, 45, 5, 0.15)");
-    grad.addColorStop(1.0, "rgba(0,0,0,0)");
-    lctx.fillStyle = grad;
-    lctx.fillRect(0, 0, 512, 512);
-
-    const lensTex = new THREE.CanvasTexture(lensCanvas);
-    const lensMat = new THREE.SpriteMaterial({
-      map: lensTex,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
+    const quadGeo = new THREE.PlaneGeometry(2, 2);
+    const quadMat = new THREE.ShaderMaterial({
+      vertexShader: VERTEX_SHADER,
+      fragmentShader: FRAGMENT_SHADER,
+      uniforms,
       depthWrite: false,
+      depthTest: false,
     });
-    const lensSprite = new THREE.Sprite(lensMat);
-    lensSprite.scale.set(9.5, 9.5, 1);
-    scene.add(lensSprite);
+    bgScene.add(new THREE.Mesh(quadGeo, quadMat));
 
-    // 4. Relativistic Polar Jets (Twin Plasma Beams)
-    const jetCount = 1800;
+    // 2. Foreground 3D Overlay Scene (Polar Jets + Spaghettification Probe)
+    const fgScene = new THREE.Scene();
+
+    // Relativistic Polar Jets (Twin Plasma Beams)
+    const jetCount = 1600;
     const jetPos = new Float32Array(jetCount * 3);
     const jetCol = new Float32Array(jetCount * 3);
     const jetSpeed = new Float32Array(jetCount);
@@ -218,21 +398,21 @@ export default function RealisticBlackHole() {
 
     for (let i = 0; i < jetCount; i++) {
       const dir = i % 2 === 0 ? 1 : -1;
-      const h = 1.6 + Math.random() * 14;
-      const spread = 0.08 + (h / 14) * 1.15;
+      const h = 1.1 + Math.random() * 11;
+      const spread = 0.06 + (h / 11) * 0.85;
       const angle = Math.random() * Math.PI * 2;
       const rad = Math.random() * spread;
 
       jetDir[i] = dir;
-      jetSpeed[i] = 6 + Math.random() * 10;
+      jetSpeed[i] = 5 + Math.random() * 9;
 
       jetPos[i * 3] = Math.cos(angle) * rad;
       jetPos[i * 3 + 1] = dir * h;
       jetPos[i * 3 + 2] = Math.sin(angle) * rad;
 
-      const fade = 1 - h / 16;
-      jetCol[i * 3] = 0.45 + 0.55 * fade;
-      jetCol[i * 3 + 1] = 0.72 + 0.28 * fade;
+      const fade = 1 - h / 12.5;
+      jetCol[i * 3] = 0.48 + 0.52 * fade;
+      jetCol[i * 3 + 1] = 0.78 + 0.22 * fade;
       jetCol[i * 3 + 2] = 1.0;
     }
 
@@ -240,135 +420,48 @@ export default function RealisticBlackHole() {
     jetGeo.setAttribute("position", new THREE.BufferAttribute(jetPos, 3));
     jetGeo.setAttribute("color", new THREE.BufferAttribute(jetCol, 3));
     const jetMat = new THREE.PointsMaterial({
-      size: 0.14,
+      size: 0.12,
       vertexColors: true,
       transparent: true,
-      opacity: 0.75,
+      opacity: 0.78,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const polarJets = new THREE.Points(jetGeo, jetMat);
     polarJets.visible = false;
-    scene.add(polarJets);
+    fgScene.add(polarJets);
 
-    // 5. Spaghettification Probe
-    const probeGeo = new THREE.SphereGeometry(0.18, 24, 24);
+    // Spaghettification Probe
+    const probeGeo = new THREE.SphereGeometry(0.16, 24, 24);
     const probeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
     const probeMesh = new THREE.Mesh(probeGeo, probeMat);
     probeMesh.visible = false;
-    scene.add(probeMesh);
+    fgScene.add(probeMesh);
 
     const probeState = {
       active: false,
-      r: 12,
-      angle: 0.4,
-      height: 1.5,
-      progress: 0,
+      r: 8.5,
+      angle: 0.5,
+      height: 1.0,
     };
 
     dropProbeTriggerRef.current = () => {
       probeState.active = true;
-      probeState.r = 12.5;
+      probeState.r = 9.0;
       probeState.angle = Math.atan2(camera.position.z, camera.position.x) + 0.65;
-      probeState.height = 1.4;
-      probeState.progress = 0;
+      probeState.height = 1.1;
       probeMesh.visible = true;
       probeMesh.scale.set(1, 1, 1);
       probeMat.color.setHex(0x38bdf8);
       setProbeActive(true);
     };
 
-    // 6. Accretion Disk with Dynamic Doppler Beaming
-    const buildDisk = (count: number, innerR: number, outerR: number, verticalWarp: number) => {
-      const geo = new THREE.BufferGeometry();
-      const positions = new Float32Array(count * 3);
-      const colors = new Float32Array(count * 3);
-      const radii = new Float32Array(count);
-      const angles = new Float32Array(count);
-      const speeds = new Float32Array(count);
-      const tempFactor = new Float32Array(count);
+    const camForward = new THREE.Vector3();
+    const camRight = new THREE.Vector3();
+    const camUp = new THREE.Vector3();
 
-      for (let i = 0; i < count; i++) {
-        const tRand = Math.pow(Math.random(), 1.8);
-        const r = innerR + tRand * (outerR - innerR);
-        const theta = Math.random() * Math.PI * 2;
-        const h = (Math.random() - 0.5) * (0.08 + r * 0.025) * verticalWarp;
-
-        radii[i] = r;
-        angles[i] = theta;
-        speeds[i] = 2.4 / Math.pow(r, 1.35);
-        tempFactor[i] = tRand;
-
-        positions[i * 3] = Math.cos(theta) * r;
-        positions[i * 3 + 1] = h;
-        positions[i * 3 + 2] = Math.sin(theta) * r;
-
-        colors[i * 3] = 1.0;
-        colors[i * 3 + 1] = 0.7;
-        colors[i * 3 + 2] = 0.3;
-      }
-
-      geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-
-      const mat = new THREE.PointsMaterial({
-        size: 0.09,
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.88,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-
-      return { points: new THREE.Points(geo, mat), geo, radii, angles, speeds, tempFactor, count };
-    };
-
-    const mainDisk = buildDisk(6000, 2.05, 8.8, 1.0);
-    mainDisk.points.rotation.z = 0.08;
-    scene.add(mainDisk.points);
-
-    const warpedArc = buildDisk(2400, 1.9, 4.4, 2.2);
-    warpedArc.points.rotation.x = Math.PI / 2 - 0.15;
-    scene.add(warpedArc.points);
-
-    // 7. Background Starfield
-    const starCount = 2500;
-    const starPos = new Float32Array(starCount * 3);
-    const starColors = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount; i++) {
-      const r = 45 + Math.random() * 120;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      starPos[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
-      starPos[i * 3 + 2] = r * Math.cos(phi);
-
-      const tint = Math.random();
-      const sCol =
-        tint > 0.8
-          ? new THREE.Color("#a8c7ff")
-          : tint > 0.6
-          ? new THREE.Color("#ffd9b3")
-          : new THREE.Color("#ffffff");
-      starColors[i * 3] = sCol.r;
-      starColors[i * 3 + 1] = sCol.g;
-      starColors[i * 3 + 2] = sCol.b;
-    }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
-    starGeo.setAttribute("color", new THREE.BufferAttribute(starColors, 3));
-    const starMat = new THREE.PointsMaterial({
-      size: 0.22,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.75,
-    });
-    const stars = new THREE.Points(starGeo, starMat);
-    scene.add(stars);
-
-    const camDir = new THREE.Vector3();
-    const velVec = new THREE.Vector3();
     let lastTime = performance.now();
+    let elapsed = 0;
     let lastDilationUpdate = 0;
     let animId: number;
 
@@ -377,6 +470,7 @@ export default function RealisticBlackHole() {
       const now = performance.now();
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
+      elapsed += dt;
 
       const {
         solarMasses: mass,
@@ -389,17 +483,27 @@ export default function RealisticBlackHole() {
       controls.autoRotate = orbitOn;
       controls.update();
 
-      const scaleFactor = 0.65 + (mass / 100) * 1.15;
-      const horizonR = 1.6 * scaleFactor;
-      eventHorizon.scale.setScalar(scaleFactor);
-      photonRing.scale.setScalar(scaleFactor);
-      photonRing.quaternion.copy(camera.quaternion);
+      // Feed camera basis vectors into the GLSL raymarcher
+      camera.getWorldDirection(camForward).normalize();
+      camRight.crossVectors(camForward, camera.up).normalize();
+      camUp.crossVectors(camRight, camForward).normalize();
 
-      // Update Gravitational Time Dilation readout (throttled to ~6 Hz)
+      uniforms.uTime.value = elapsed;
+      uniforms.uCamPos.value.copy(camera.position);
+      uniforms.uCamForward.value.copy(camForward);
+      uniforms.uCamRight.value.copy(camRight);
+      uniforms.uCamUp.value.copy(camUp);
+      uniforms.uMass.value = mass;
+      uniforms.uSpin.value = speed;
+      uniforms.uLensing.value = lens;
+
+      const rs = 0.72 + (mass / 100.0) * 1.15;
+
+      // Update Gravitational Time Dilation readout
       if (now - lastDilationUpdate > 160) {
         lastDilationUpdate = now;
         const camDist = camera.position.length();
-        const rsEffective = horizonR * 1.9;
+        const rsEffective = rs * 2.2;
         const ratio = Math.min(0.996, rsEffective / Math.max(camDist, rsEffective + 0.02));
         const gamma = 1 / Math.sqrt(1 - ratio);
         if (gamma >= 3.2) {
@@ -410,19 +514,14 @@ export default function RealisticBlackHole() {
         }
       }
 
-      // Update Lensing Glow
-      const lensSize = (8.5 + (mass / 100) * 5.5) * lens;
-      lensSprite.scale.set(lensSize, lensSize, 1);
-      lensMat.opacity = Math.min(0.95, 0.5 + lens * 0.35);
-
       // Update Relativistic Polar Jets
       polarJets.visible = jetsOn;
       if (jetsOn) {
         const jPos = jetGeo.attributes.position.array as Float32Array;
         for (let i = 0; i < jetCount; i++) {
           let y = jPos[i * 3 + 1] + jetDir[i] * jetSpeed[i] * dt * (0.7 + speed * 0.25);
-          if (Math.abs(y) > 15.5) {
-            y = jetDir[i] * (horizonR * 0.95);
+          if (Math.abs(y) > 12.0) {
+            y = jetDir[i] * (rs * 0.92);
           }
           jPos[i * 3 + 1] = y;
         }
@@ -432,24 +531,23 @@ export default function RealisticBlackHole() {
 
       // Update Spaghettification Probe
       if (probeState.active) {
-        probeState.progress += dt * 0.34;
-        const pull = 1 + (1 / Math.max(probeState.r - horizonR * 0.7, 0.8)) * 2.2;
-        probeState.r -= dt * 2.1 * pull;
+        const pull = 1 + (1 / Math.max(probeState.r - rs * 0.7, 0.6)) * 1.8;
+        probeState.r -= dt * 1.75 * pull;
         probeState.angle += dt * (1.2 + pull * 0.85);
         probeState.height *= Math.max(0, 1 - dt * 1.2);
 
-        const px = Math.cos(probeState.angle) * probeState.r;
-        const pz = Math.sin(probeState.angle) * probeState.r;
-        probeMesh.position.set(px, probeState.height, pz);
+        probeMesh.position.set(
+          Math.cos(probeState.angle) * probeState.r,
+          probeState.height,
+          Math.sin(probeState.angle) * probeState.r
+        );
         probeMesh.lookAt(0, 0, 0);
 
-        // Stretch toward black hole (spaghettification)
-        const stretch = 1 + Math.max(0, (7.5 - probeState.r) * 1.45);
+        const stretch = 1 + Math.max(0, (5.5 - probeState.r) * 1.6);
         const squish = Math.max(0.28, 1 / Math.sqrt(stretch));
         probeMesh.scale.set(squish, squish, stretch);
 
-        // Gravitational redshift: Cyan -> Orange -> Deep Red
-        const closeness = Math.min(1, Math.max(0, 1 - (probeState.r - horizonR) / 8));
+        const closeness = Math.min(1, Math.max(0, 1 - (probeState.r - rs) / 6.0));
         if (closeness < 0.5) {
           probeMat.color.setRGB(
             0.22 + closeness * 1.56,
@@ -461,68 +559,17 @@ export default function RealisticBlackHole() {
           probeMat.color.setRGB(1.0 - t2 * 0.45, 0.58 - t2 * 0.5, 0.1 * (1 - t2));
         }
 
-        if (probeState.r <= horizonR * 1.02) {
+        if (probeState.r <= rs * 1.05) {
           probeState.active = false;
           probeMesh.visible = false;
           setProbeActive(false);
         }
       }
 
-      // Compute camera direction for Doppler Beaming
-      camera.getWorldDirection(camDir).normalize();
-
-      // Animate Main Disk with Doppler Shift
-      const mPos = mainDisk.geo.attributes.position.array as Float32Array;
-      const mCol = mainDisk.geo.attributes.color.array as Float32Array;
-      for (let i = 0; i < mainDisk.count; i++) {
-        mainDisk.angles[i] += mainDisk.speeds[i] * speed * (0.7 + mass / 60) * dt * 2.2;
-        const a = mainDisk.angles[i];
-        const r = mainDisk.radii[i] * (0.85 + scaleFactor * 0.28);
-        const cosA = Math.cos(a);
-        const sinA = Math.sin(a);
-        mPos[i * 3] = cosA * r;
-        mPos[i * 3 + 2] = sinA * r;
-
-        // Tangent velocity vector (-sinA, 0, cosA) dotted against camera view
-        velVec.set(-sinA, 0, cosA);
-        const doppler = -velVec.dot(camDir); // +1 moving toward camera, -1 moving away
-        const t = mainDisk.tempFactor[i];
-        const beam = Math.max(0.32, Math.min(1.55, 1.0 + doppler * 0.52));
-
-        // Hot inner edge white-blue when approaching; cool red-orange when receding
-        if (doppler > 0) {
-          mCol[i * 3] = Math.min(1, (0.95 + 0.05 * (1 - t)) * beam);
-          mCol[i * 3 + 1] = Math.min(1, (0.62 + 0.35 * (1 - t) + doppler * 0.28) * beam);
-          mCol[i * 3 + 2] = Math.min(1, (0.28 + 0.45 * (1 - t) + doppler * 0.55) * beam);
-        } else {
-          mCol[i * 3] = Math.min(1, (0.95 - t * 0.35) * beam);
-          mCol[i * 3 + 1] = Math.min(1, (0.42 - t * 0.28) * beam);
-          mCol[i * 3 + 2] = Math.min(1, (0.12 - t * 0.08) * beam);
-        }
-      }
-      mainDisk.geo.attributes.position.needsUpdate = true;
-      mainDisk.geo.attributes.color.needsUpdate = true;
-
-      // Animate Secondary Lensed Arc
-      warpedArc.points.quaternion.copy(camera.quaternion);
-      warpedArc.points.rotateX(Math.PI / 2 - 0.12);
-      const wPos = warpedArc.geo.attributes.position.array as Float32Array;
-      const wCol = warpedArc.geo.attributes.color.array as Float32Array;
-      for (let i = 0; i < warpedArc.count; i++) {
-        warpedArc.angles[i] += warpedArc.speeds[i] * speed * 1.4 * dt * 2.0;
-        const r = warpedArc.radii[i] * scaleFactor * (0.8 + lens * 0.25);
-        wPos[i * 3] = Math.cos(warpedArc.angles[i]) * r;
-        wPos[i * 3 + 2] = Math.sin(warpedArc.angles[i]) * r;
-        const t = warpedArc.tempFactor[i];
-        wCol[i * 3] = 1.0 - t * 0.2;
-        wCol[i * 3 + 1] = 0.78 - t * 0.45;
-        wCol[i * 3 + 2] = 0.42 - t * 0.32;
-      }
-      warpedArc.geo.attributes.position.needsUpdate = true;
-      warpedArc.geo.attributes.color.needsUpdate = true;
-
-      stars.rotation.y += 0.00018;
-      renderer.render(scene, camera);
+      renderer.clear();
+      renderer.render(bgScene, bgCamera);
+      renderer.clearDepth();
+      renderer.render(fgScene, camera);
     };
     animate();
 
@@ -533,6 +580,8 @@ export default function RealisticBlackHole() {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      const pr = renderer.getPixelRatio();
+      uniforms.uResolution.value.set(w * pr, h * pr);
     };
     window.addEventListener("resize", handleResize);
 
@@ -569,7 +618,7 @@ export default function RealisticBlackHole() {
         touchAction: "none",
       }}
     >
-      {/* 3D WebGL Canvas */}
+      {/* Fullscreen GLSL Raymarched Black Hole + 3D Overlay */}
       <div
         ref={mountRef}
         style={{

@@ -5,10 +5,75 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RotateCcw, Eye, EyeOff, Share2, Sparkles, Maximize2 } from "lucide-react";
 
+type PresetId = "custom" | "sgrA" | "gargantua" | "m87";
+
+interface BlackHolePreset {
+  id: PresetId;
+  label: string;
+  massSolar: number; // Real solar masses for telemetry
+  visualMass: number; // 1–100 scale for 3D visual sizing
+  spinSpeed: number;
+  lensing: number;
+  subtitle: string;
+}
+
+const PRESETS: BlackHolePreset[] = [
+  {
+    id: "custom",
+    label: "Stellar",
+    massSolar: 15,
+    visualMass: 15,
+    spinSpeed: 1.2,
+    lensing: 1.0,
+    subtitle: "Interactive Sandbox",
+  },
+  {
+    id: "sgrA",
+    label: "Sgr A*",
+    massSolar: 4_300_000,
+    visualMass: 32,
+    spinSpeed: 2.6,
+    lensing: 1.15,
+    subtitle: "Milky Way Center · Spin 0.90",
+  },
+  {
+    id: "gargantua",
+    label: "Gargantua",
+    massSolar: 100_000_000,
+    visualMass: 62,
+    spinSpeed: 3.4,
+    lensing: 1.45,
+    subtitle: "Interstellar · Spin 0.998 (lore)",
+  },
+  {
+    id: "m87",
+    label: "M87*",
+    massSolar: 6_500_000_000,
+    visualMass: 96,
+    spinSpeed: 1.8,
+    lensing: 1.3,
+    subtitle: "Messier 87 · 6.5B M☉",
+  },
+];
+
+function formatDistance(km: number): string {
+  if (km >= 1_000_000_000) return `${(km / 1_000_000_000).toFixed(1)}B km`;
+  if (km >= 1_000_000) return `${(km / 1_000_000).toFixed(1)}M km`;
+  if (km >= 10_000) return `${(km / 1_000).toFixed(1)}k km`;
+  return `${km.toFixed(1)} km`;
+}
+
+function formatMass(m: number): string {
+  if (m >= 1_000_000_000) return `${(m / 1_000_000_000).toFixed(1)}B M☉`;
+  if (m >= 1_000_000) return `${(m / 1_000_000).toFixed(1)}M M☉`;
+  return `${m} M☉`;
+}
+
 export default function RealisticBlackHole() {
   const mountRef = useRef<HTMLDivElement>(null);
 
-  const [solarMasses, setSolarMasses] = useState(15);
+  const [activePreset, setActivePreset] = useState<PresetId>("custom");
+  const [solarMasses, setSolarMasses] = useState(15); // Visual slider (1–100)
   const [spinSpeed, setSpinSpeed] = useState(1.2);
   const [lensingIntensity, setLensingIntensity] = useState(1.0);
   const [showHUD, setShowHUD] = useState(true);
@@ -19,9 +84,20 @@ export default function RealisticBlackHole() {
     stateRef.current = { solarMasses, spinSpeed, lensingIntensity };
   }, [solarMasses, spinSpeed, lensingIntensity]);
 
-  const rsKm = solarMasses * 2.95;
+  const currentPresetObj = PRESETS.find((p) => p.id === activePreset) || PRESETS[0];
+  const displayMassSolar =
+    activePreset === "custom" ? solarMasses : currentPresetObj.massSolar;
+
+  const rsKm = displayMassSolar * 2.9532;
   const photonSphereKm = rsKm * 1.5;
   const iscoKm = rsKm * 3.0;
+
+  const applyPreset = (preset: BlackHolePreset) => {
+    setActivePreset(preset.id);
+    setSolarMasses(preset.visualMass);
+    setSpinSpeed(preset.spinSpeed);
+    setLensingIntensity(preset.lensing);
+  };
 
   useEffect(() => {
     if (!mountRef.current) return;
@@ -253,7 +329,7 @@ export default function RealisticBlackHole() {
   }, []);
 
   const handleShare = () => {
-    const url = `${window.location.origin}?m=${solarMasses}&s=${spinSpeed}`;
+    const url = `${window.location.origin}?p=${activePreset}&m=${solarMasses}&s=${spinSpeed}`;
     navigator.clipboard?.writeText(url);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -333,10 +409,10 @@ export default function RealisticBlackHole() {
                 letterSpacing: "-0.02em",
               }}
             >
-              Relativistic Black Hole
+              {activePreset === "custom" ? "Relativistic Black Hole" : currentPresetObj.label}
             </h1>
             <p style={{ marginTop: "2px", fontSize: "11px", color: "#a1a1aa" }}>
-              Drag to orbit · Pinch to zoom
+              {currentPresetObj.subtitle}
             </p>
           </div>
 
@@ -357,7 +433,7 @@ export default function RealisticBlackHole() {
                 Horizon
               </p>
               <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "12px", fontWeight: 600, color: "#fbbf24" }}>
-                {rsKm.toFixed(1)} km
+                {formatDistance(rsKm)}
               </p>
             </div>
             <div>
@@ -365,7 +441,7 @@ export default function RealisticBlackHole() {
                 Photon
               </p>
               <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "12px", fontWeight: 600, color: "#f4f4f5" }}>
-                {photonSphereKm.toFixed(1)} km
+                {formatDistance(photonSphereKm)}
               </p>
             </div>
             <div>
@@ -373,7 +449,7 @@ export default function RealisticBlackHole() {
                 ISCO
               </p>
               <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "12px", fontWeight: 600, color: "#f4f4f5" }}>
-                {iscoKm.toFixed(1)} km
+                {formatDistance(iscoKm)}
               </p>
             </div>
           </div>
@@ -393,11 +469,49 @@ export default function RealisticBlackHole() {
           borderRadius: "16px",
           border: "1px solid rgba(255,255,255,0.12)",
           backgroundColor: "rgba(9,9,11,0.82)",
-          padding: "14px",
+          padding: "12px 14px",
           boxShadow: "0 20px 50px rgba(0,0,0,0.65)",
           backdropFilter: "blur(16px)",
         }}
       >
+        {/* Preset Selector Row */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(4, 1fr)",
+            gap: "6px",
+            marginBottom: "12px",
+          }}
+        >
+          {PRESETS.map((preset) => {
+            const isActive = activePreset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                onClick={() => applyPreset(preset)}
+                style={{
+                  borderRadius: "8px",
+                  border: isActive
+                    ? "1px solid rgba(245, 158, 11, 0.7)"
+                    : "1px solid rgba(255, 255, 255, 0.1)",
+                  backgroundColor: isActive
+                    ? "rgba(245, 158, 11, 0.2)"
+                    : "rgba(255, 255, 255, 0.05)",
+                  color: isActive ? "#fcd34d" : "#d4d4d8",
+                  padding: "6px 4px",
+                  fontSize: "11px",
+                  fontWeight: isActive ? 600 : 500,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Sliders */}
         <div
           style={{
             display: "grid",
@@ -408,14 +522,17 @@ export default function RealisticBlackHole() {
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10px", marginBottom: "4px" }}>
               <span style={{ color: "#d4d4d8" }}>Mass</span>
-              <span style={{ fontFamily: "monospace", color: "#fbbf24" }}>{solarMasses} M☉</span>
+              <span style={{ fontFamily: "monospace", color: "#fbbf24" }}>{formatMass(displayMassSolar)}</span>
             </div>
             <input
               type="range"
               min={1}
               max={100}
               value={solarMasses}
-              onChange={(e) => setSolarMasses(Number(e.target.value))}
+              onChange={(e) => {
+                setActivePreset("custom");
+                setSolarMasses(Number(e.target.value));
+              }}
               style={{ width: "100%", accentColor: "#f59e0b", cursor: "pointer" }}
             />
           </div>
@@ -453,13 +570,10 @@ export default function RealisticBlackHole() {
           </div>
         </div>
 
+        {/* Action Buttons */}
         <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "12px" }}>
           <button
-            onClick={() => {
-              setSolarMasses(15);
-              setSpinSpeed(1.2);
-              setLensingIntensity(1.0);
-            }}
+            onClick={() => applyPreset(PRESETS[0])}
             style={{
               flex: 1,
               display: "flex",

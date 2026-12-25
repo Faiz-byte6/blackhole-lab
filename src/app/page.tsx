@@ -85,30 +85,29 @@ function formatMass(m: number): string {
   return `${m} M☉`;
 }
 
-// Generate a procedural Earth texture (zero external downloads, works offline)
+// High-contrast procedural Earth texture
 function createEarthTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
   canvas.height = 256;
   const ctx = canvas.getContext("2d")!;
 
-  // Deep Ocean base
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, "#1e3a5f");
-  grad.addColorStop(0.5, "#0c4a6e");
-  grad.addColorStop(1, "#1e3a5f");
+  grad.addColorStop(0, "#0f172a");
+  grad.addColorStop(0.5, "#0369a1");
+  grad.addColorStop(1, "#0f172a");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 256);
 
-  // Continents (simplified stylized shapes)
-  ctx.fillStyle = "#2f855a";
+  // Continents with subtle coastal shading
+  ctx.fillStyle = "#15803d";
   const continents = [
-    [90, 75, 48, 35],   // North America
-    [120, 145, 28, 42], // South America
-    [250, 70, 52, 28],  // Europe
-    [255, 130, 38, 48], // Africa
-    [345, 78, 72, 42],  // Asia
-    [410, 165, 32, 22], // Australia
+    [90, 75, 48, 35],
+    [120, 145, 28, 42],
+    [250, 70, 52, 28],
+    [255, 130, 38, 48],
+    [345, 78, 72, 42],
+    [410, 165, 32, 22],
   ];
   for (const [x, y, rx, ry] of continents) {
     ctx.beginPath();
@@ -116,19 +115,28 @@ function createEarthTexture(): THREE.CanvasTexture {
     ctx.fill();
   }
 
+  // Desert highlights
+  ctx.fillStyle = "rgba(180, 130, 70, 0.45)";
+  ctx.beginPath();
+  ctx.ellipse(260, 118, 26, 12, 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(355, 92, 34, 14, -0.05, 0, Math.PI * 2);
+  ctx.fill();
+
   // Polar ice caps
-  ctx.fillStyle = "#e2e8f0";
+  ctx.fillStyle = "#f1f5f9";
   ctx.fillRect(0, 0, 512, 16);
   ctx.fillRect(0, 240, 512, 16);
 
-  // Wispy cloud layer
-  ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
-  for (let i = 0; i < 45; i++) {
+  // Crisp cloud bands
+  ctx.fillStyle = "rgba(255, 255, 255, 0.42)";
+  for (let i = 0; i < 65; i++) {
     const cx = Math.random() * 512;
     const cy = 20 + Math.random() * 216;
-    const cr = 8 + Math.random() * 26;
+    const cr = 8 + Math.random() * 28;
     ctx.beginPath();
-    ctx.ellipse(cx, cy, cr * 1.8, cr * 0.45, Math.random() * 0.4, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy, cr * 2.1, cr * 0.38, Math.random() * 0.35, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -145,6 +153,7 @@ const VERTEX_SHADER = `
   }
 `;
 
+// Cinematic IMAX-grade Raymarched Black Hole Shader
 const FRAGMENT_SHADER = `
   precision highp float;
 
@@ -182,9 +191,9 @@ const FRAGMENT_SHADER = `
   float fbm(vec3 p) {
     float v = 0.0;
     float a = 0.5;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
       v += a * noise(p);
-      p = p * 2.05 + vec3(13.1, 7.7, 5.3);
+      p = p * 2.07 + vec3(13.1, 7.7, 5.3);
       a *= 0.5;
     }
     return v;
@@ -192,36 +201,40 @@ const FRAGMENT_SHADER = `
 
   vec3 starfield(vec3 dir) {
     vec3 p = normalize(dir);
-    float band = exp(-abs(p.y * 2.8 + p.x * 0.5)) * 0.25;
-    float neb = fbm(p * 4.0) * band;
-    vec3 col = vec3(0.02, 0.03, 0.07) + vec3(0.18, 0.14, 0.28) * neb;
+    float band = exp(-abs(p.y * 2.5 + p.x * 0.45)) * 0.3;
+    float neb = fbm(p * 4.5) * band;
+    vec3 col = vec3(0.01, 0.015, 0.03) + vec3(0.2, 0.14, 0.32) * neb;
 
-    vec3 cell = floor(p * 260.0);
+    // Dense crisp starfield
+    vec3 cell = floor(p * 300.0);
     float h = hash(cell);
-    if (h > 0.992) {
-      float b = smoothstep(0.992, 1.0, h) * 1.4;
-      vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.86, 0.68), hash(cell + 7.1));
+    if (h > 0.99) {
+      float b = smoothstep(0.99, 1.0, h) * 1.8;
+      vec3 tint = mix(vec3(0.7, 0.85, 1.0), vec3(1.0, 0.85, 0.65), hash(cell + 7.1));
       col += tint * b;
     }
     return col;
   }
 
   vec3 diskColor(float temp, float doppler) {
-    vec3 cHot = vec3(1.0, 0.96, 0.9);
-    vec3 cMid = vec3(1.0, 0.56, 0.14);
-    vec3 cCool = vec3(0.45, 0.1, 0.02);
+    vec3 cWhite = vec3(1.0, 0.98, 0.94);
+    vec3 cGold = vec3(1.0, 0.68, 0.24);
+    vec3 cOrange = vec3(0.95, 0.32, 0.06);
+    vec3 cDark = vec3(0.28, 0.05, 0.01);
 
-    vec3 base = temp > 0.5
-      ? mix(cMid, cHot, (temp - 0.5) * 2.0)
-      : mix(cCool, cMid, temp * 2.0);
+    vec3 base = temp > 0.72
+      ? mix(cGold, cWhite, (temp - 0.72) / 0.28)
+      : temp > 0.35
+      ? mix(cOrange, cGold, (temp - 0.35) / 0.37)
+      : mix(cDark, cOrange, temp / 0.35);
 
-    vec3 blueShift = vec3(0.75, 0.9, 1.0);
-    vec3 redShift = vec3(1.0, 0.42, 0.18);
+    vec3 blueShift = vec3(0.78, 0.92, 1.0);
+    vec3 redShift = vec3(1.0, 0.36, 0.14);
     vec3 shift = doppler > 0.0
-      ? mix(vec3(1.0), blueShift, clamp(doppler * 0.55, 0.0, 0.65))
-      : mix(vec3(1.0), redShift, clamp(-doppler * 0.65, 0.0, 0.75));
+      ? mix(vec3(1.0), blueShift, clamp(doppler * 0.6, 0.0, 0.7))
+      : mix(vec3(1.0), redShift, clamp(-doppler * 0.7, 0.0, 0.8));
 
-    float beaming = pow(max(0.28, 1.0 + doppler * 0.58), 1.6);
+    float beaming = pow(max(0.24, 1.0 + doppler * 0.65), 1.75);
     return base * shift * beaming;
   }
 
@@ -232,8 +245,8 @@ const FRAGMENT_SHADER = `
     vec3 ro = uCamPos;
 
     float rs = 0.72 + (uMass / 100.0) * 1.15;
-    float innerR = rs * 1.65;
-    float outerR = rs * 5.2;
+    float innerR = rs * 1.55;
+    float outerR = rs * 5.6;
 
     vec3 p = ro;
     vec3 v = rd;
@@ -242,9 +255,9 @@ const FRAGMENT_SHADER = `
     bool hitHorizon = false;
     float minDist = 999.0;
 
-    float stepBase = 0.09 + rs * 0.02;
+    float stepBase = 0.085 + rs * 0.018;
 
-    for (int i = 0; i < 88; i++) {
+    for (int i = 0; i < 96; i++) {
       float r = length(p);
       minDist = min(minDist, r);
 
@@ -253,38 +266,40 @@ const FRAGMENT_SHADER = `
         break;
       }
 
-      if (r > 36.0 && i > 12) break;
+      if (r > 36.0 && i > 14) break;
 
-      float force = (1.55 * rs * uLensing) / max(r * r * r, 0.01);
-      float stepSize = clamp(r * 0.085, stepBase * 0.45, 0.85);
+      // Stronger curved-space bending for dramatic Gargantua double-halo
+      float force = (1.65 * rs * uLensing) / max(r * r * r, 0.01);
+      float stepSize = clamp(r * 0.078, stepBase * 0.42, 0.82);
       v = normalize(v - p * force * stepSize);
 
       vec3 nextP = p + v * stepSize;
 
-      float diskThickness = rs * 0.22 * (1.0 + 0.15 * (r / outerR));
+      float diskThickness = rs * 0.24 * (1.0 + 0.16 * (r / outerR));
       if (abs(p.y) < diskThickness && r > innerR && r < outerR) {
         float radialNorm = 1.0 - (r - innerR) / (outerR - innerR);
         float angle = atan(p.z, p.x);
 
-        float swirl = angle + uTime * uSpin * 1.35 / pow(max(r, 0.5), 0.75);
-        vec3 nPos = vec3(cos(swirl) * r * 1.1, p.y * 4.5, sin(swirl) * r * 1.1);
-        float gas = fbm(nPos + vec3(0.0, uTime * 0.18, 0.0));
-        float rings = 0.65 + 0.35 * sin(r * 9.5 - uTime * uSpin * 1.2 + gas * 4.0);
+        // Tighter Keplerian plasma filaments
+        float swirl = angle + uTime * uSpin * 1.45 / pow(max(r, 0.5), 0.78);
+        vec3 nPos = vec3(cos(swirl) * r * 1.35, p.y * 5.2, sin(swirl) * r * 1.35);
+        float gas = fbm(nPos + vec3(0.0, uTime * 0.22, 0.0));
+        float streaks = 0.55 + 0.45 * sin(r * 13.5 - uTime * uSpin * 1.4 + gas * 5.5);
 
         float verticalFade = smoothstep(diskThickness, 0.0, abs(p.y));
-        float edgeFade = smoothstep(innerR, innerR + rs * 0.28, r) * smoothstep(outerR, outerR - rs * 0.85, r);
-        float density = verticalFade * edgeFade * (0.45 + 0.85 * gas) * rings;
+        float edgeFade = smoothstep(innerR, innerR + rs * 0.22, r) * smoothstep(outerR, outerR - rs * 0.9, r);
+        float density = verticalFade * edgeFade * (0.4 + 0.95 * gas) * streaks;
 
         vec3 tangent = normalize(vec3(-p.z, 0.0, p.x));
         float doppler = -dot(tangent, v);
 
-        float temp = clamp(radialNorm * 0.9 + gas * 0.35, 0.0, 1.0);
+        float temp = clamp(radialNorm * 0.92 + gas * 0.42, 0.0, 1.0);
         vec3 col = diskColor(temp, doppler);
 
-        float sampleAlpha = density * stepSize * 2.1;
-        accColor += (1.0 - alpha) * col * sampleAlpha * 1.8;
-        alpha = min(1.0, alpha + sampleAlpha * 0.85);
-        if (alpha > 0.98) break;
+        float sampleAlpha = density * stepSize * 2.25;
+        accColor += (1.0 - alpha) * col * sampleAlpha * 2.05;
+        alpha = min(1.0, alpha + sampleAlpha * 0.88);
+        if (alpha > 0.985) break;
       }
 
       p = nextP;
@@ -296,11 +311,21 @@ const FRAGMENT_SHADER = `
       finalCol += (1.0 - alpha) * bg;
     }
 
-    float photonRing = exp(-abs(minDist - rs * 1.48) * 18.0);
+    // Razor-thin glowing photon ring
+    float photonRing = exp(-abs(minDist - rs * 1.46) * 24.0);
     if (!hitHorizon) {
-      finalCol += vec3(1.0, 0.78, 0.42) * photonRing * 0.95;
+      finalCol += vec3(1.0, 0.82, 0.48) * photonRing * 1.35;
     }
 
+    // Soft cinematic lens halo around the bright disk plane
+    float halo = exp(-abs(uv.y) * 9.0) * exp(-length(uv) * 2.4) * 0.24 * uLensing;
+    finalCol += vec3(1.0, 0.62, 0.22) * halo;
+
+    // Subtle filmic vignette
+    float vig = 1.0 - smoothstep(0.55, 1.35, length(uv));
+    finalCol *= (0.78 + 0.22 * vig);
+
+    // ACES Filmic Tone Mapping
     finalCol = (finalCol * (2.51 * finalCol + 0.03)) / (finalCol * (2.43 * finalCol + 0.59) + 0.14);
     gl_FragColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
   }
@@ -309,10 +334,10 @@ const FRAGMENT_SHADER = `
 export default function RealisticBlackHole() {
   const mountRef = useRef<HTMLDivElement>(null);
 
-  const [activePreset, setActivePreset] = useState<PresetId>("custom");
-  const [solarMasses, setSolarMasses] = useState(15);
-  const [spinSpeed, setSpinSpeed] = useState(1.2);
-  const [lensingIntensity, setLensingIntensity] = useState(1.0);
+  const [activePreset, setActivePreset] = useState<PresetId>("gargantua");
+  const [solarMasses, setSolarMasses] = useState(62);
+  const [spinSpeed, setSpinSpeed] = useState(3.4);
+  const [lensingIntensity, setLensingIntensity] = useState(1.45);
   const [showHUD, setShowHUD] = useState(true);
   const [copied, setCopied] = useState(false);
 
@@ -356,7 +381,7 @@ export default function RealisticBlackHole() {
 
   const dropEarthTriggerRef = useRef<(() => void) | null>(null);
 
-  const currentPresetObj = PRESETS.find((p) => p.id === activePreset) || PRESETS[0];
+  const currentPresetObj = PRESETS.find((p) => p.id === activePreset) || PRESETS[2];
   const displayMassSolar =
     activePreset === "custom" ? solarMasses : currentPresetObj.massSolar;
 
@@ -387,7 +412,7 @@ export default function RealisticBlackHole() {
     container.appendChild(renderer.domElement);
 
     const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 100);
-    camera.position.set(0, 2.2, 11.5);
+    camera.position.set(0, 1.85, 11.2);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -395,7 +420,7 @@ export default function RealisticBlackHole() {
     controls.minDistance = 3.8;
     controls.maxDistance = 24;
     controls.enablePan = false;
-    controls.autoRotateSpeed = 1.25;
+    controls.autoRotateSpeed = 1.15;
 
     // 1. Background Fullscreen Shader Scene (GLSL Raymarched Black Hole)
     const bgScene = new THREE.Scene();
@@ -428,14 +453,13 @@ export default function RealisticBlackHole() {
     });
     bgScene.add(new THREE.Mesh(quadGeo, quadMat));
 
-    // 2. Foreground 3D Overlay Scene (Polar Jets + Earth Infall)
+    // 2. Foreground 3D Overlay Scene (Polar Jets + Earth + Atmosphere + Debris Tail)
     const fgScene = new THREE.Scene();
 
-    // Lighting for 3D Earth
-    const sunLight = new THREE.DirectionalLight(0xfff5e6, 2.4);
+    const sunLight = new THREE.DirectionalLight(0xfff5e6, 2.8);
     sunLight.position.set(10, 6, 10);
     fgScene.add(sunLight);
-    fgScene.add(new THREE.AmbientLight(0x334155, 0.9));
+    fgScene.add(new THREE.AmbientLight(0x334155, 0.75));
 
     // Relativistic Polar Jets
     const jetCount = 1600;
@@ -479,19 +503,58 @@ export default function RealisticBlackHole() {
     polarJets.visible = false;
     fgScene.add(polarJets);
 
-    // 3D Earth with Atmosphere Glow
+    // 3D Earth Group (Sphere + Blue Rayleigh Atmosphere Halo)
+    const earthGroup = new THREE.Group();
     const earthTex = createEarthTexture();
     const earthGeo = new THREE.SphereGeometry(0.45, 32, 32);
     const earthMat = new THREE.MeshStandardMaterial({
       map: earthTex,
-      roughness: 0.6,
-      metalness: 0.1,
+      roughness: 0.55,
+      metalness: 0.12,
       emissive: new THREE.Color(0x000000),
       emissiveIntensity: 0,
     });
     const earthMesh = new THREE.Mesh(earthGeo, earthMat);
-    earthMesh.visible = false;
-    fgScene.add(earthMesh);
+    earthGroup.add(earthMesh);
+
+    const atmoGeo = new THREE.SphereGeometry(0.51, 32, 32);
+    const atmoMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      side: THREE.BackSide,
+      depthWrite: false,
+    });
+    const atmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
+    earthGroup.add(atmoMesh);
+
+    earthGroup.visible = false;
+    fgScene.add(earthGroup);
+
+    // Glowing Molten Debris Trail stripped off Earth
+    const debrisCount = 350;
+    const debrisPos = new Float32Array(debrisCount * 3);
+    const debrisCol = new Float32Array(debrisCount * 3);
+    for (let i = 0; i < debrisCount; i++) {
+      debrisCol[i * 3] = 1.0;
+      debrisCol[i * 3 + 1] = 0.5 + Math.random() * 0.4;
+      debrisCol[i * 3 + 2] = 0.15;
+    }
+    const debrisGeo = new THREE.BufferGeometry();
+    debrisGeo.setAttribute("position", new THREE.BufferAttribute(debrisPos, 3));
+    debrisGeo.setAttribute("color", new THREE.BufferAttribute(debrisCol, 3));
+    const debrisMat = new THREE.PointsMaterial({
+      size: 0.11,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const debrisPoints = new THREE.Points(debrisGeo, debrisMat);
+    debrisPoints.visible = false;
+    fgScene.add(debrisPoints);
 
     const earthState = {
       active: false,
@@ -505,11 +568,13 @@ export default function RealisticBlackHole() {
       earthState.r = 9.2;
       earthState.angle = Math.atan2(camera.position.z, camera.position.x) + 0.7;
       earthState.height = 1.3;
-      earthMesh.visible = true;
-      earthMesh.scale.set(1, 1, 1);
-      earthMat.color.setHex(0xffffff);
+      earthGroup.visible = true;
+      earthGroup.scale.set(1, 1, 1);
       earthMat.emissive.setHex(0x000000);
       earthMat.emissiveIntensity = 0;
+      atmoMat.color.setHex(0x38bdf8);
+      atmoMat.opacity = 0.34;
+      debrisPoints.visible = false;
       setEarthActive(true);
     };
 
@@ -569,7 +634,6 @@ export default function RealisticBlackHole() {
         }
       }
 
-      // Polar Jets
       polarJets.visible = jetsOn;
       if (jetsOn) {
         const jPos = jetGeo.attributes.position.array as Float32Array;
@@ -584,37 +648,48 @@ export default function RealisticBlackHole() {
         polarJets.rotation.y += dt * 0.6;
       }
 
-      // Earth Spaghettification Infall
       if (earthState.active) {
         const pull = 1 + (1 / Math.max(earthState.r - rs * 0.7, 0.7)) * 1.65;
         earthState.r -= dt * 1.55 * pull;
         earthState.angle += dt * (1.0 + pull * 0.72);
         earthState.height *= Math.max(0, 1 - dt * 1.15);
 
-        earthMesh.position.set(
-          Math.cos(earthState.angle) * earthState.r,
-          earthState.height,
-          Math.sin(earthState.angle) * earthState.r
-        );
-        earthMesh.lookAt(0, 0, 0);
-        earthMesh.rotation.z += dt * 2.5;
+        const ex = Math.cos(earthState.angle) * earthState.r;
+        const ez = Math.sin(earthState.angle) * earthState.r;
+        earthGroup.position.set(ex, earthState.height, ez);
+        earthGroup.lookAt(0, 0, 0);
+        earthMesh.rotation.y += dt * 1.8;
 
-        // Tidal stretching (spaghettification) as Earth nears the event horizon
-        const stretch = 1 + Math.max(0, (5.5 - earthState.r) * 1.25);
-        const squish = Math.max(0.32, 1 / Math.sqrt(stretch));
-        earthMesh.scale.set(squish, squish, stretch);
+        const stretch = 1 + Math.max(0, (5.8 - earthState.r) * 1.35);
+        const squish = Math.max(0.3, 1 / Math.sqrt(stretch));
+        earthGroup.scale.set(squish, squish, stretch);
 
-        // Heating + gravitational redshift glow as Earth is torn apart
-        const closeness = Math.min(1, Math.max(0, 1 - (earthState.r - rs) / 6.0));
-        if (closeness > 0.25) {
-          const heat = (closeness - 0.25) / 0.75;
-          earthMat.emissive.setRGB(heat * 0.95, heat * 0.28, heat * 0.05);
-          earthMat.emissiveIntensity = heat * 1.8;
+        const closeness = Math.min(1, Math.max(0, 1 - (earthState.r - rs) / 6.2));
+        if (closeness > 0.22) {
+          const heat = (closeness - 0.22) / 0.78;
+          earthMat.emissive.setRGB(heat * 1.0, heat * 0.3, heat * 0.05);
+          earthMat.emissiveIntensity = heat * 2.1;
+          atmoMat.color.setRGB(0.22 + heat * 0.78, 0.74 - heat * 0.42, 0.97 - heat * 0.85);
+          atmoMat.opacity = 0.34 + heat * 0.35;
+
+          // Trailing tidal debris stream
+          debrisPoints.visible = true;
+          const dArr = debrisGeo.attributes.position.array as Float32Array;
+          for (let i = 0; i < debrisCount; i++) {
+            const lag = (i / debrisCount) * 0.85 * heat;
+            const dAngle = earthState.angle - lag;
+            const dR = earthState.r + lag * 1.2 + (Math.random() - 0.5) * 0.22 * heat;
+            dArr[i * 3] = Math.cos(dAngle) * dR;
+            dArr[i * 3 + 1] = earthState.height + (Math.random() - 0.5) * 0.2 * heat;
+            dArr[i * 3 + 2] = Math.sin(dAngle) * dR;
+          }
+          debrisGeo.attributes.position.needsUpdate = true;
         }
 
         if (earthState.r <= rs * 1.05) {
           earthState.active = false;
-          earthMesh.visible = false;
+          earthGroup.visible = false;
+          debrisPoints.visible = false;
           setEarthActive(false);
         }
       }
@@ -672,7 +747,6 @@ export default function RealisticBlackHole() {
         touchAction: "none",
       }}
     >
-      {/* Fullscreen GLSL Raymarched Black Hole + 3D Earth Overlay */}
       <div
         ref={mountRef}
         style={{
@@ -685,7 +759,6 @@ export default function RealisticBlackHole() {
         }}
       />
 
-      {/* Top HUD Readout */}
       {showHUD && (
         <header
           style={{
@@ -778,7 +851,6 @@ export default function RealisticBlackHole() {
         </header>
       )}
 
-      {/* Bottom Floating Control Panel */}
       <div
         style={{
           position: "fixed",
@@ -796,7 +868,6 @@ export default function RealisticBlackHole() {
           backdropFilter: "blur(16px)",
         }}
       >
-        {/* Preset Selector Row */}
         <div
           style={{
             display: "grid",
@@ -833,7 +904,6 @@ export default function RealisticBlackHole() {
           })}
         </div>
 
-        {/* Action Lab Toggles Row */}
         <div
           style={{
             display: "grid",
@@ -917,7 +987,6 @@ export default function RealisticBlackHole() {
           </button>
         </div>
 
-        {/* Sliders */}
         <div
           style={{
             display: "grid",
@@ -976,10 +1045,9 @@ export default function RealisticBlackHole() {
           </div>
         </div>
 
-        {/* Utility Buttons */}
         <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "10px" }}>
           <button
-            onClick={() => applyPreset(PRESETS[0])}
+            onClick={() => applyPreset(PRESETS[2])}
             style={{
               flex: 1,
               display: "flex",

@@ -8,8 +8,7 @@ import { RotateCcw, Eye, EyeOff, Share2, Sparkles, Maximize2 } from "lucide-reac
 export default function RealisticBlackHole() {
   const mountRef = useRef<HTMLDivElement>(null);
 
-  // Interactive Physics Controls
-  const [solarMasses, setSolarMasses] = useState(15); // 1 to 100 Solar Masses
+  const [solarMasses, setSolarMasses] = useState(15);
   const [spinSpeed, setSpinSpeed] = useState(1.2);
   const [lensingIntensity, setLensingIntensity] = useState(1.0);
   const [showHUD, setShowHUD] = useState(true);
@@ -20,18 +19,16 @@ export default function RealisticBlackHole() {
     stateRef.current = { solarMasses, spinSpeed, lensingIntensity };
   }, [solarMasses, spinSpeed, lensingIntensity]);
 
-  // Real Astrophysics Formulas
-  const rsKm = solarMasses * 2.95; // Schwarzschild radius (2GM/c²)
-  const photonSphereKm = rsKm * 1.5; // Photon sphere (1.5 Rs)
-  const iscoKm = rsKm * 3.0; // Innermost stable circular orbit (3 Rs)
+  const rsKm = solarMasses * 2.95;
+  const photonSphereKm = rsKm * 1.5;
+  const iscoKm = rsKm * 3.0;
 
   useEffect(() => {
     if (!mountRef.current) return;
     const container = mountRef.current;
-    const width = container.clientWidth;
-    const height = container.clientHeight;
+    const width = container.clientWidth || window.innerWidth;
+    const height = container.clientHeight || window.innerHeight;
 
-    // 1. Scene & Camera
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#020205");
 
@@ -48,7 +45,6 @@ export default function RealisticBlackHole() {
     renderer.toneMappingExposure = 1.25;
     container.appendChild(renderer.domElement);
 
-    // 2. Smooth OrbitControls (Drag to orbit, scroll/pinch to zoom)
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.05;
@@ -56,13 +52,11 @@ export default function RealisticBlackHole() {
     controls.maxDistance = 40;
     controls.enablePan = false;
 
-    // 3. Black Hole Shadow (Event Horizon)
     const horizonGeo = new THREE.SphereGeometry(1.6, 64, 64);
     const horizonMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
     const eventHorizon = new THREE.Mesh(horizonGeo, horizonMat);
     scene.add(eventHorizon);
 
-    // 4. Razor-Thin Photon Ring (Always faces camera)
     const photonGeo = new THREE.RingGeometry(1.61, 1.72, 128);
     const photonMat = new THREE.MeshBasicMaterial({
       color: 0xffd27d,
@@ -74,7 +68,6 @@ export default function RealisticBlackHole() {
     const photonRing = new THREE.Mesh(photonGeo, photonMat);
     scene.add(photonRing);
 
-    // 5. Gravitational Lensing Halo (Bent light from back of disk)
     const lensCanvas = document.createElement("canvas");
     lensCanvas.width = 512;
     lensCanvas.height = 512;
@@ -99,7 +92,6 @@ export default function RealisticBlackHole() {
     lensSprite.scale.set(9.5, 9.5, 1);
     scene.add(lensSprite);
 
-    // 6. Primary Relativistic Accretion Disk (6,000 swirling particles)
     const buildDisk = (count: number, innerR: number, outerR: number, verticalWarp: number) => {
       const geo = new THREE.BufferGeometry();
       const positions = new Float32Array(count * 3);
@@ -107,7 +99,6 @@ export default function RealisticBlackHole() {
       const radii = new Float32Array(count);
       const angles = new Float32Array(count);
       const speeds = new Float32Array(count);
-      const baseHeights = new Float32Array(count);
 
       const cHot = new THREE.Color("#fff7e6");
       const cMid = new THREE.Color("#ff8c1a");
@@ -122,15 +113,15 @@ export default function RealisticBlackHole() {
         radii[i] = r;
         angles[i] = theta;
         speeds[i] = 2.4 / Math.pow(r, 1.35);
-        baseHeights[i] = h;
 
         positions[i * 3] = Math.cos(theta) * r;
         positions[i * 3 + 1] = h;
         positions[i * 3 + 2] = Math.sin(theta) * r;
 
-        const c = tRand < 0.3
-          ? cHot.clone().lerp(cMid, tRand / 0.3)
-          : cMid.clone().lerp(cCool, (tRand - 0.3) / 0.7);
+        const c =
+          tRand < 0.3
+            ? cHot.clone().lerp(cMid, tRand / 0.3)
+            : cMid.clone().lerp(cCool, (tRand - 0.3) / 0.7);
         colors[i * 3] = c.r;
         colors[i * 3 + 1] = c.g;
         colors[i * 3 + 2] = c.b;
@@ -148,19 +139,17 @@ export default function RealisticBlackHole() {
         depthWrite: false,
       });
 
-      return { points: new THREE.Points(geo, mat), geo, radii, angles, speeds, baseHeights, count };
+      return { points: new THREE.Points(geo, mat), geo, radii, angles, speeds, count };
     };
 
     const mainDisk = buildDisk(6000, 2.05, 8.8, 1.0);
     mainDisk.points.rotation.z = 0.08;
     scene.add(mainDisk.points);
 
-    // 7. Secondary Bent Disk (Top/Bottom Lensed Light Arc)
     const warpedArc = buildDisk(2400, 1.9, 4.4, 2.2);
     warpedArc.points.rotation.x = Math.PI / 2 - 0.15;
     scene.add(warpedArc.points);
 
-    // 8. Deep Space Starfield
     const starCount = 2500;
     const starPos = new Float32Array(starCount * 3);
     const starColors = new Float32Array(starCount * 3);
@@ -173,7 +162,12 @@ export default function RealisticBlackHole() {
       starPos[i * 3 + 2] = r * Math.cos(phi);
 
       const tint = Math.random();
-      const sCol = tint > 0.8 ? new THREE.Color("#a8c7ff") : tint > 0.6 ? new THREE.Color("#ffd9b3") : new THREE.Color("#ffffff");
+      const sCol =
+        tint > 0.8
+          ? new THREE.Color("#a8c7ff")
+          : tint > 0.6
+          ? new THREE.Color("#ffd9b3")
+          : new THREE.Color("#ffffff");
       starColors[i * 3] = sCol.r;
       starColors[i * 3 + 1] = sCol.g;
       starColors[i * 3 + 2] = sCol.b;
@@ -190,7 +184,6 @@ export default function RealisticBlackHole() {
     const stars = new THREE.Points(starGeo, starMat);
     scene.add(stars);
 
-    // 9. Animation Loop (using performance.now instead of deprecated THREE.Clock)
     let animId: number;
     let lastTime = performance.now();
 
@@ -209,12 +202,10 @@ export default function RealisticBlackHole() {
       photonRing.scale.setScalar(scaleFactor);
       photonRing.quaternion.copy(camera.quaternion);
 
-      // Update Gravitational Lensing Glow
       const lensSize = (8.5 + (mass / 100) * 5.5) * lens;
       lensSprite.scale.set(lensSize, lensSize, 1);
       lensMat.opacity = Math.min(0.95, 0.5 + lens * 0.35);
 
-      // Animate Main Accretion Disk with Doppler-like speed boost
       const mPos = mainDisk.geo.attributes.position.array as Float32Array;
       for (let i = 0; i < mainDisk.count; i++) {
         mainDisk.angles[i] += mainDisk.speeds[i] * speed * (0.7 + mass / 60) * dt * 2.2;
@@ -224,7 +215,6 @@ export default function RealisticBlackHole() {
       }
       mainDisk.geo.attributes.position.needsUpdate = true;
 
-      // Animate Secondary Lensed Arc (always faces camera horizontally)
       warpedArc.points.quaternion.copy(camera.quaternion);
       warpedArc.points.rotateX(Math.PI / 2 - 0.12);
       const wPos = warpedArc.geo.attributes.position.array as Float32Array;
@@ -243,9 +233,11 @@ export default function RealisticBlackHole() {
 
     const handleResize = () => {
       if (!container) return;
-      camera.aspect = container.clientWidth / container.clientHeight;
+      const w = container.clientWidth || window.innerWidth;
+      const h = container.clientHeight || window.innerHeight;
+      camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.setSize(w, h);
     };
     window.addEventListener("resize", handleResize);
 
@@ -254,7 +246,9 @@ export default function RealisticBlackHole() {
       window.removeEventListener("resize", handleResize);
       controls.dispose();
       renderer.dispose();
-      container.removeChild(renderer.domElement);
+      if (container.contains(renderer.domElement)) {
+        container.removeChild(renderer.domElement);
+      }
     };
   }, []);
 
@@ -266,52 +260,153 @@ export default function RealisticBlackHole() {
   };
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#020205] text-white select-none">
+    <main
+      style={{
+        position: "relative",
+        width: "100vw",
+        height: "100vh",
+        overflow: "hidden",
+        backgroundColor: "#020205",
+        color: "#ffffff",
+        fontFamily: "system-ui, -apple-system, sans-serif",
+        userSelect: "none",
+      }}
+    >
       {/* 3D WebGL Canvas */}
-      <div ref={mountRef} className="absolute inset-0 z-0 cursor-grab active:cursor-grabbing" />
+      <div
+        ref={mountRef}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          zIndex: 0,
+          cursor: "grab",
+        }}
+      />
 
       {/* Top HUD Readout */}
       {showHUD && (
-        <header className="pointer-events-none absolute top-5 left-5 right-5 z-10 flex flex-wrap items-start justify-between gap-4">
+        <header
+          style={{
+            position: "absolute",
+            top: "20px",
+            left: "20px",
+            right: "20px",
+            zIndex: 10,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: "16px",
+            pointerEvents: "none",
+          }}
+        >
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11px] font-semibold tracking-widest text-amber-300 backdrop-blur-md">
-              <Sparkles className="h-3.5 w-3.5" />
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                borderRadius: "9999px",
+                border: "1px solid rgba(245, 158, 11, 0.35)",
+                backgroundColor: "rgba(245, 158, 11, 0.12)",
+                padding: "4px 12px",
+                fontSize: "11px",
+                fontWeight: 600,
+                letterSpacing: "0.1em",
+                color: "#fcd34d",
+                backdropFilter: "blur(8px)",
+              }}
+            >
+              <Sparkles size={14} />
               FAIZAL UNPLUGGED LAB
             </div>
-            <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
+            <h1
+              style={{
+                marginTop: "8px",
+                marginBottom: 0,
+                fontSize: "28px",
+                fontWeight: 700,
+                letterSpacing: "-0.02em",
+              }}
+            >
               Relativistic Black Hole
             </h1>
-            <p className="mt-0.5 text-xs text-zinc-400">
+            <p style={{ marginTop: "2px", fontSize: "12px", color: "#a1a1aa" }}>
               Drag to orbit · Scroll or pinch to zoom
             </p>
           </div>
 
-          {/* Live Telemetry Card */}
-          <div className="grid grid-cols-3 gap-3 rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-2.5 backdrop-blur-xl">
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3, minmax(90px, 1fr))",
+              gap: "12px",
+              borderRadius: "12px",
+              border: "1px solid rgba(255,255,255,0.12)",
+              backgroundColor: "rgba(9,9,11,0.65)",
+              padding: "10px 16px",
+              backdropFilter: "blur(12px)",
+            }}
+          >
             <div>
-              <p className="text-[10px] uppercase tracking-wider text-zinc-400">Event Horizon</p>
-              <p className="font-mono text-sm font-semibold text-amber-400">{rsKm.toFixed(1)} km</p>
+              <p style={{ margin: 0, fontSize: "10px", textTransform: "uppercase", color: "#a1a1aa" }}>
+                Event Horizon
+              </p>
+              <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "14px", fontWeight: 600, color: "#fbbf24" }}>
+                {rsKm.toFixed(1)} km
+              </p>
             </div>
             <div>
-              <p className="text-[10px] uppercase tracking-wider text-zinc-400">Photon Sphere</p>
-              <p className="font-mono text-sm font-semibold text-zinc-100">{photonSphereKm.toFixed(1)} km</p>
+              <p style={{ margin: 0, fontSize: "10px", textTransform: "uppercase", color: "#a1a1aa" }}>
+                Photon Sphere
+              </p>
+              <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "14px", fontWeight: 600, color: "#f4f4f5" }}>
+                {photonSphereKm.toFixed(1)} km
+              </p>
             </div>
             <div>
-              <p className="text-[10px] uppercase tracking-wider text-zinc-400">ISCO Limit</p>
-              <p className="font-mono text-sm font-semibold text-zinc-100">{iscoKm.toFixed(1)} km</p>
+              <p style={{ margin: 0, fontSize: "10px", textTransform: "uppercase", color: "#a1a1aa" }}>
+                ISCO Limit
+              </p>
+              <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "14px", fontWeight: 600, color: "#f4f4f5" }}>
+                {iscoKm.toFixed(1)} km
+              </p>
             </div>
           </div>
         </header>
       )}
 
       {/* Bottom Floating Control Panel */}
-      <div className="absolute bottom-5 left-4 right-4 z-10 mx-auto max-w-lg rounded-2xl border border-white/10 bg-zinc-950/75 p-4 shadow-2xl backdrop-blur-xl">
-        <div className="grid gap-3 sm:grid-cols-3 sm:gap-4">
-          {/* Mass Slider */}
+      <div
+        style={{
+          position: "absolute",
+          bottom: "20px",
+          left: "16px",
+          right: "16px",
+          zIndex: 10,
+          margin: "0 auto",
+          maxWidth: "520px",
+          borderRadius: "16px",
+          border: "1px solid rgba(255,255,255,0.12)",
+          backgroundColor: "rgba(9,9,11,0.78)",
+          padding: "16px",
+          boxShadow: "0 20px 50px rgba(0,0,0,0.6)",
+          backdropFilter: "blur(16px)",
+        }}
+      >
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(3, 1fr)",
+            gap: "16px",
+          }}
+        >
           <div>
-            <div className="mb-1 flex justify-between text-[11px]">
-              <span className="text-zinc-300">Mass</span>
-              <span className="font-mono text-amber-400">{solarMasses} M☉</span>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", marginBottom: "6px" }}>
+              <span style={{ color: "#d4d4d8" }}>Mass</span>
+              <span style={{ fontFamily: "monospace", color: "#fbbf24" }}>{solarMasses} M☉</span>
             </div>
             <input
               type="range"
@@ -319,15 +414,14 @@ export default function RealisticBlackHole() {
               max={100}
               value={solarMasses}
               onChange={(e) => setSolarMasses(Number(e.target.value))}
-              className="h-1.5 w-full appearance-none rounded-lg bg-zinc-800"
+              style={{ width: "100%", accentColor: "#f59e0b", cursor: "pointer" }}
             />
           </div>
 
-          {/* Spin Slider */}
           <div>
-            <div className="mb-1 flex justify-between text-[11px]">
-              <span className="text-zinc-300">Spin Velocity</span>
-              <span className="font-mono text-amber-400">{spinSpeed.toFixed(1)}×</span>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", marginBottom: "6px" }}>
+              <span style={{ color: "#d4d4d8" }}>Spin Velocity</span>
+              <span style={{ fontFamily: "monospace", color: "#fbbf24" }}>{spinSpeed.toFixed(1)}×</span>
             </div>
             <input
               type="range"
@@ -336,15 +430,14 @@ export default function RealisticBlackHole() {
               step={0.1}
               value={spinSpeed}
               onChange={(e) => setSpinSpeed(Number(e.target.value))}
-              className="h-1.5 w-full appearance-none rounded-lg bg-zinc-800"
+              style={{ width: "100%", accentColor: "#f59e0b", cursor: "pointer" }}
             />
           </div>
 
-          {/* Lensing Slider */}
           <div>
-            <div className="mb-1 flex justify-between text-[11px]">
-              <span className="text-zinc-300">Lensing Glow</span>
-              <span className="font-mono text-amber-400">{(lensingIntensity * 100).toFixed(0)}%</span>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", marginBottom: "6px" }}>
+              <span style={{ color: "#d4d4d8" }}>Lensing Glow</span>
+              <span style={{ fontFamily: "monospace", color: "#fbbf24" }}>{(lensingIntensity * 100).toFixed(0)}%</span>
             </div>
             <input
               type="range"
@@ -353,45 +446,96 @@ export default function RealisticBlackHole() {
               step={0.1}
               value={lensingIntensity}
               onChange={(e) => setLensingIntensity(Number(e.target.value))}
-              className="h-1.5 w-full appearance-none rounded-lg bg-zinc-800"
+              style={{ width: "100%", accentColor: "#f59e0b", cursor: "pointer" }}
             />
           </div>
         </div>
 
-        {/* Action Bar */}
-        <div className="mt-4 flex items-center gap-2">
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "14px" }}>
           <button
             onClick={() => {
               setSolarMasses(15);
               setSpinSpeed(1.2);
               setLensingIntensity(1.0);
             }}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-xs font-medium transition hover:bg-white/20"
+            style={{
+              flex: 1,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "6px",
+              borderRadius: "10px",
+              border: "none",
+              backgroundColor: "rgba(255,255,255,0.1)",
+              color: "#fff",
+              padding: "8px 0",
+              fontSize: "12px",
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
           >
-            <RotateCcw className="h-3.5 w-3.5" /> Reset
+            <RotateCcw size={14} /> Reset
           </button>
 
           <button
             onClick={() => setShowHUD((v) => !v)}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-xs font-medium transition hover:bg-white/20"
+            style={{
+              flex: 1,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "6px",
+              borderRadius: "10px",
+              border: "none",
+              backgroundColor: "rgba(255,255,255,0.1)",
+              color: "#fff",
+              padding: "8px 0",
+              fontSize: "12px",
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
           >
-            {showHUD ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            {showHUD ? <EyeOff size={14} /> : <Eye size={14} />}
             {showHUD ? "Hide HUD" : "Show HUD"}
           </button>
 
           <button
             onClick={() => document.documentElement.requestFullscreen?.()}
-            className="hidden items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-xs font-medium transition hover:bg-white/20 sm:flex"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: "10px",
+              border: "none",
+              backgroundColor: "rgba(255,255,255,0.1)",
+              color: "#fff",
+              padding: "8px 12px",
+              cursor: "pointer",
+            }}
             title="Fullscreen for Recording"
           >
-            <Maximize2 className="h-3.5 w-3.5" />
+            <Maximize2 size={14} />
           </button>
 
           <button
             onClick={handleShare}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-500 py-2 text-xs font-semibold text-black transition hover:bg-amber-400"
+            style={{
+              flex: 1,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "6px",
+              borderRadius: "10px",
+              border: "none",
+              backgroundColor: "#f59e0b",
+              color: "#000",
+              padding: "8px 0",
+              fontSize: "12px",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
           >
-            <Share2 className="h-3.5 w-3.5" /> {copied ? "Copied!" : "Share"}
+            <Share2 size={14} /> {copied ? "Copied!" : "Share"}
           </button>
         </div>
       </div>

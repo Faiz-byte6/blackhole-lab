@@ -13,7 +13,7 @@ import {
   Play,
   Pause,
   Zap,
-  ArrowDownCircle,
+  Globe,
 } from "lucide-react";
 
 type PresetId = "custom" | "sgrA" | "gargantua" | "m87";
@@ -85,6 +85,58 @@ function formatMass(m: number): string {
   return `${m} M☉`;
 }
 
+// Generate a procedural Earth texture (zero external downloads, works offline)
+function createEarthTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+
+  // Deep Ocean base
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, "#1e3a5f");
+  grad.addColorStop(0.5, "#0c4a6e");
+  grad.addColorStop(1, "#1e3a5f");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Continents (simplified stylized shapes)
+  ctx.fillStyle = "#2f855a";
+  const continents = [
+    [90, 75, 48, 35],   // North America
+    [120, 145, 28, 42], // South America
+    [250, 70, 52, 28],  // Europe
+    [255, 130, 38, 48], // Africa
+    [345, 78, 72, 42],  // Asia
+    [410, 165, 32, 22], // Australia
+  ];
+  for (const [x, y, rx, ry] of continents) {
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Polar ice caps
+  ctx.fillStyle = "#e2e8f0";
+  ctx.fillRect(0, 0, 512, 16);
+  ctx.fillRect(0, 240, 512, 16);
+
+  // Wispy cloud layer
+  ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+  for (let i = 0; i < 45; i++) {
+    const cx = Math.random() * 512;
+    const cy = 20 + Math.random() * 216;
+    const cr = 8 + Math.random() * 26;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, cr * 1.8, cr * 0.45, Math.random() * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 const VERTEX_SHADER = `
   varying vec2 vUv;
   void main() {
@@ -108,7 +160,6 @@ const FRAGMENT_SHADER = `
 
   varying vec2 vUv;
 
-  // Fast 3D hash & value noise for volumetric plasma
   float hash(vec3 p) {
     p = fract(p * 0.3183099 + 0.1);
     p *= 17.0;
@@ -139,14 +190,12 @@ const FRAGMENT_SHADER = `
     return v;
   }
 
-  // Procedural deep-space starfield & Milky Way dust band
   vec3 starfield(vec3 dir) {
     vec3 p = normalize(dir);
     float band = exp(-abs(p.y * 2.8 + p.x * 0.5)) * 0.25;
     float neb = fbm(p * 4.0) * band;
     vec3 col = vec3(0.02, 0.03, 0.07) + vec3(0.18, 0.14, 0.28) * neb;
 
-    // Sharp pinpoint stars
     vec3 cell = floor(p * 260.0);
     float h = hash(cell);
     if (h > 0.992) {
@@ -157,7 +206,6 @@ const FRAGMENT_SHADER = `
     return col;
   }
 
-  // Relativistic blackbody color palette with Doppler shift
   vec3 diskColor(float temp, float doppler) {
     vec3 cHot = vec3(1.0, 0.96, 0.9);
     vec3 cMid = vec3(1.0, 0.56, 0.14);
@@ -167,7 +215,6 @@ const FRAGMENT_SHADER = `
       ? mix(cMid, cHot, (temp - 0.5) * 2.0)
       : mix(cCool, cMid, temp * 2.0);
 
-    // Approaching side shifts hotter/whiter-blue; receding side shifts dimmer/redder
     vec3 blueShift = vec3(0.75, 0.9, 1.0);
     vec3 redShift = vec3(1.0, 0.42, 0.18);
     vec3 shift = doppler > 0.0
@@ -184,7 +231,7 @@ const FRAGMENT_SHADER = `
     vec3 rd = normalize(uCamForward * fov + uCamRight * uv.x + uCamUp * uv.y);
     vec3 ro = uCamPos;
 
-    float rs = 0.72 + (uMass / 100.0) * 1.15; // Event horizon radius
+    float rs = 0.72 + (uMass / 100.0) * 1.15;
     float innerR = rs * 1.65;
     float outerR = rs * 5.2;
 
@@ -208,20 +255,17 @@ const FRAGMENT_SHADER = `
 
       if (r > 36.0 && i > 12) break;
 
-      // Gravitational light bending (curved-space integration)
       float force = (1.55 * rs * uLensing) / max(r * r * r, 0.01);
       float stepSize = clamp(r * 0.085, stepBase * 0.45, 0.85);
       v = normalize(v - p * force * stepSize);
 
       vec3 nextP = p + v * stepSize;
 
-      // Volumetric accretion disk intersection (y = 0 plane)
       float diskThickness = rs * 0.22 * (1.0 + 0.15 * (r / outerR));
       if (abs(p.y) < diskThickness && r > innerR && r < outerR) {
         float radialNorm = 1.0 - (r - innerR) / (outerR - innerR);
         float angle = atan(p.z, p.x);
 
-        // Differential Keplerian swirl
         float swirl = angle + uTime * uSpin * 1.35 / pow(max(r, 0.5), 0.75);
         vec3 nPos = vec3(cos(swirl) * r * 1.1, p.y * 4.5, sin(swirl) * r * 1.1);
         float gas = fbm(nPos + vec3(0.0, uTime * 0.18, 0.0));
@@ -231,7 +275,6 @@ const FRAGMENT_SHADER = `
         float edgeFade = smoothstep(innerR, innerR + rs * 0.28, r) * smoothstep(outerR, outerR - rs * 0.85, r);
         float density = verticalFade * edgeFade * (0.45 + 0.85 * gas) * rings;
 
-        // Tangent velocity vector for Doppler beaming
         vec3 tangent = normalize(vec3(-p.z, 0.0, p.x));
         float doppler = -dot(tangent, v);
 
@@ -247,20 +290,17 @@ const FRAGMENT_SHADER = `
       p = nextP;
     }
 
-    // Background warped starfield if ray escaped
     vec3 finalCol = accColor;
     if (!hitHorizon) {
       vec3 bg = starfield(v);
       finalCol += (1.0 - alpha) * bg;
     }
 
-    // Razor-thin glowing photon ring near critical impact parameter
     float photonRing = exp(-abs(minDist - rs * 1.48) * 18.0);
     if (!hitHorizon) {
       finalCol += vec3(1.0, 0.78, 0.42) * photonRing * 0.95;
     }
 
-    // Soft ACES filmic tone mapping
     finalCol = (finalCol * (2.51 * finalCol + 0.03)) / (finalCol * (2.43 * finalCol + 0.59) + 0.14);
     gl_FragColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
   }
@@ -279,7 +319,7 @@ export default function RealisticBlackHole() {
   const [autoOrbit, setAutoOrbit] = useState(false);
   const [showJets, setShowJets] = useState(false);
   const [timeDilationText, setTimeDilationText] = useState("1.04×");
-  const [probeActive, setProbeActive] = useState(false);
+  const [earthActive, setEarthActive] = useState(false);
 
   const stateRef = useRef({
     solarMasses,
@@ -298,7 +338,6 @@ export default function RealisticBlackHole() {
     };
   }, [solarMasses, spinSpeed, lensingIntensity, autoOrbit, showJets]);
 
-  // Read shared URL parameters on mount (?p=gargantua&m=62&s=3.4)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const p = params.get("p") as PresetId | null;
@@ -315,7 +354,7 @@ export default function RealisticBlackHole() {
     }
   }, []);
 
-  const dropProbeTriggerRef = useRef<(() => void) | null>(null);
+  const dropEarthTriggerRef = useRef<(() => void) | null>(null);
 
   const currentPresetObj = PRESETS.find((p) => p.id === activePreset) || PRESETS[0];
   const displayMassSolar =
@@ -343,12 +382,10 @@ export default function RealisticBlackHole() {
       powerPreference: "high-performance",
     });
     renderer.setSize(width, height);
-    // Keep pixelRatio balanced for smooth mobile raymarching
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.autoClear = false;
     container.appendChild(renderer.domElement);
 
-    // Camera & OrbitControls
     const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 100);
     camera.position.set(0, 2.2, 11.5);
 
@@ -365,7 +402,12 @@ export default function RealisticBlackHole() {
     const bgCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
     const uniforms = {
-      uResolution: { value: new THREE.Vector2(width * renderer.getPixelRatio(), height * renderer.getPixelRatio()) },
+      uResolution: {
+        value: new THREE.Vector2(
+          width * renderer.getPixelRatio(),
+          height * renderer.getPixelRatio()
+        ),
+      },
       uTime: { value: 0 },
       uCamPos: { value: new THREE.Vector3() },
       uCamRight: { value: new THREE.Vector3() },
@@ -386,10 +428,16 @@ export default function RealisticBlackHole() {
     });
     bgScene.add(new THREE.Mesh(quadGeo, quadMat));
 
-    // 2. Foreground 3D Overlay Scene (Polar Jets + Spaghettification Probe)
+    // 2. Foreground 3D Overlay Scene (Polar Jets + Earth Infall)
     const fgScene = new THREE.Scene();
 
-    // Relativistic Polar Jets (Twin Plasma Beams)
+    // Lighting for 3D Earth
+    const sunLight = new THREE.DirectionalLight(0xfff5e6, 2.4);
+    sunLight.position.set(10, 6, 10);
+    fgScene.add(sunLight);
+    fgScene.add(new THREE.AmbientLight(0x334155, 0.9));
+
+    // Relativistic Polar Jets
     const jetCount = 1600;
     const jetPos = new Float32Array(jetCount * 3);
     const jetCol = new Float32Array(jetCount * 3);
@@ -431,29 +479,38 @@ export default function RealisticBlackHole() {
     polarJets.visible = false;
     fgScene.add(polarJets);
 
-    // Spaghettification Probe
-    const probeGeo = new THREE.SphereGeometry(0.16, 24, 24);
-    const probeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-    const probeMesh = new THREE.Mesh(probeGeo, probeMat);
-    probeMesh.visible = false;
-    fgScene.add(probeMesh);
+    // 3D Earth with Atmosphere Glow
+    const earthTex = createEarthTexture();
+    const earthGeo = new THREE.SphereGeometry(0.45, 32, 32);
+    const earthMat = new THREE.MeshStandardMaterial({
+      map: earthTex,
+      roughness: 0.6,
+      metalness: 0.1,
+      emissive: new THREE.Color(0x000000),
+      emissiveIntensity: 0,
+    });
+    const earthMesh = new THREE.Mesh(earthGeo, earthMat);
+    earthMesh.visible = false;
+    fgScene.add(earthMesh);
 
-    const probeState = {
+    const earthState = {
       active: false,
-      r: 8.5,
-      angle: 0.5,
-      height: 1.0,
+      r: 9.2,
+      angle: 0.6,
+      height: 1.4,
     };
 
-    dropProbeTriggerRef.current = () => {
-      probeState.active = true;
-      probeState.r = 9.0;
-      probeState.angle = Math.atan2(camera.position.z, camera.position.x) + 0.65;
-      probeState.height = 1.1;
-      probeMesh.visible = true;
-      probeMesh.scale.set(1, 1, 1);
-      probeMat.color.setHex(0x38bdf8);
-      setProbeActive(true);
+    dropEarthTriggerRef.current = () => {
+      earthState.active = true;
+      earthState.r = 9.2;
+      earthState.angle = Math.atan2(camera.position.z, camera.position.x) + 0.7;
+      earthState.height = 1.3;
+      earthMesh.visible = true;
+      earthMesh.scale.set(1, 1, 1);
+      earthMat.color.setHex(0xffffff);
+      earthMat.emissive.setHex(0x000000);
+      earthMat.emissiveIntensity = 0;
+      setEarthActive(true);
     };
 
     const camForward = new THREE.Vector3();
@@ -483,7 +540,6 @@ export default function RealisticBlackHole() {
       controls.autoRotate = orbitOn;
       controls.update();
 
-      // Feed camera basis vectors into the GLSL raymarcher
       camera.getWorldDirection(camForward).normalize();
       camRight.crossVectors(camForward, camera.up).normalize();
       camUp.crossVectors(camRight, camForward).normalize();
@@ -499,7 +555,6 @@ export default function RealisticBlackHole() {
 
       const rs = 0.72 + (mass / 100.0) * 1.15;
 
-      // Update Gravitational Time Dilation readout
       if (now - lastDilationUpdate > 160) {
         lastDilationUpdate = now;
         const camDist = camera.position.length();
@@ -514,7 +569,7 @@ export default function RealisticBlackHole() {
         }
       }
 
-      // Update Relativistic Polar Jets
+      // Polar Jets
       polarJets.visible = jetsOn;
       if (jetsOn) {
         const jPos = jetGeo.attributes.position.array as Float32Array;
@@ -529,40 +584,38 @@ export default function RealisticBlackHole() {
         polarJets.rotation.y += dt * 0.6;
       }
 
-      // Update Spaghettification Probe
-      if (probeState.active) {
-        const pull = 1 + (1 / Math.max(probeState.r - rs * 0.7, 0.6)) * 1.8;
-        probeState.r -= dt * 1.75 * pull;
-        probeState.angle += dt * (1.2 + pull * 0.85);
-        probeState.height *= Math.max(0, 1 - dt * 1.2);
+      // Earth Spaghettification Infall
+      if (earthState.active) {
+        const pull = 1 + (1 / Math.max(earthState.r - rs * 0.7, 0.7)) * 1.65;
+        earthState.r -= dt * 1.55 * pull;
+        earthState.angle += dt * (1.0 + pull * 0.72);
+        earthState.height *= Math.max(0, 1 - dt * 1.15);
 
-        probeMesh.position.set(
-          Math.cos(probeState.angle) * probeState.r,
-          probeState.height,
-          Math.sin(probeState.angle) * probeState.r
+        earthMesh.position.set(
+          Math.cos(earthState.angle) * earthState.r,
+          earthState.height,
+          Math.sin(earthState.angle) * earthState.r
         );
-        probeMesh.lookAt(0, 0, 0);
+        earthMesh.lookAt(0, 0, 0);
+        earthMesh.rotation.z += dt * 2.5;
 
-        const stretch = 1 + Math.max(0, (5.5 - probeState.r) * 1.6);
-        const squish = Math.max(0.28, 1 / Math.sqrt(stretch));
-        probeMesh.scale.set(squish, squish, stretch);
+        // Tidal stretching (spaghettification) as Earth nears the event horizon
+        const stretch = 1 + Math.max(0, (5.5 - earthState.r) * 1.25);
+        const squish = Math.max(0.32, 1 / Math.sqrt(stretch));
+        earthMesh.scale.set(squish, squish, stretch);
 
-        const closeness = Math.min(1, Math.max(0, 1 - (probeState.r - rs) / 6.0));
-        if (closeness < 0.5) {
-          probeMat.color.setRGB(
-            0.22 + closeness * 1.56,
-            0.74 - closeness * 0.32,
-            0.97 - closeness * 1.75
-          );
-        } else {
-          const t2 = (closeness - 0.5) * 2;
-          probeMat.color.setRGB(1.0 - t2 * 0.45, 0.58 - t2 * 0.5, 0.1 * (1 - t2));
+        // Heating + gravitational redshift glow as Earth is torn apart
+        const closeness = Math.min(1, Math.max(0, 1 - (earthState.r - rs) / 6.0));
+        if (closeness > 0.25) {
+          const heat = (closeness - 0.25) / 0.75;
+          earthMat.emissive.setRGB(heat * 0.95, heat * 0.28, heat * 0.05);
+          earthMat.emissiveIntensity = heat * 1.8;
         }
 
-        if (probeState.r <= rs * 1.05) {
-          probeState.active = false;
-          probeMesh.visible = false;
-          setProbeActive(false);
+        if (earthState.r <= rs * 1.05) {
+          earthState.active = false;
+          earthMesh.visible = false;
+          setEarthActive(false);
         }
       }
 
@@ -590,6 +643,7 @@ export default function RealisticBlackHole() {
       window.removeEventListener("resize", handleResize);
       controls.dispose();
       renderer.dispose();
+      earthTex.dispose();
       if (container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
       }
@@ -618,7 +672,7 @@ export default function RealisticBlackHole() {
         touchAction: "none",
       }}
     >
-      {/* Fullscreen GLSL Raymarched Black Hole + 3D Overlay */}
+      {/* Fullscreen GLSL Raymarched Black Hole + 3D Earth Overlay */}
       <div
         ref={mountRef}
         style={{
@@ -838,28 +892,28 @@ export default function RealisticBlackHole() {
           </button>
 
           <button
-            onClick={() => dropProbeTriggerRef.current?.()}
+            onClick={() => dropEarthTriggerRef.current?.()}
             style={{
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               gap: "5px",
               borderRadius: "8px",
-              border: probeActive
+              border: earthActive
                 ? "1px solid rgba(251, 113, 133, 0.75)"
                 : "1px solid rgba(255, 255, 255, 0.1)",
-              backgroundColor: probeActive
+              backgroundColor: earthActive
                 ? "rgba(244, 63, 94, 0.22)"
                 : "rgba(255, 255, 255, 0.06)",
-              color: probeActive ? "#fda4af" : "#d4d4d8",
+              color: earthActive ? "#fda4af" : "#d4d4d8",
               padding: "6px 4px",
               fontSize: "11px",
               fontWeight: 500,
               cursor: "pointer",
             }}
           >
-            <ArrowDownCircle size={12} />
-            {probeActive ? "Falling..." : "Drop Probe"}
+            <Globe size={12} />
+            {earthActive ? "Falling..." : "Drop Earth"}
           </button>
         </div>
 

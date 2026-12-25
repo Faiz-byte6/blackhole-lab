@@ -262,14 +262,16 @@ export default function RealisticBlackHole() {
   return (
     <main
       style={{
-        position: "relative",
+        position: "fixed",
+        inset: 0,
         width: "100vw",
-        height: "100vh",
+        height: "100dvh",
         overflow: "hidden",
         backgroundColor: "#020205",
         color: "#ffffff",
         fontFamily: "system-ui, -apple-system, sans-serif",
         userSelect: "none",
+        touchAction: "none",
       }}
     >
       {/* 3D WebGL Canvas */}
@@ -290,15 +292,15 @@ export default function RealisticBlackHole() {
         <header
           style={{
             position: "absolute",
-            top: "20px",
-            left: "20px",
-            right: "20px",
+            top: "14px",
+            left: "14px",
+            right: "14px",
             zIndex: 10,
             display: "flex",
             flexWrap: "wrap",
             alignItems: "flex-start",
             justifyContent: "space-between",
-            gap: "16px",
+            gap: "10px",
             pointerEvents: "none",
           }}
         >
@@ -311,66 +313,66 @@ export default function RealisticBlackHole() {
                 borderRadius: "9999px",
                 border: "1px solid rgba(245, 158, 11, 0.35)",
                 backgroundColor: "rgba(245, 158, 11, 0.12)",
-                padding: "4px 12px",
-                fontSize: "11px",
+                padding: "4px 10px",
+                fontSize: "10px",
                 fontWeight: 600,
                 letterSpacing: "0.1em",
                 color: "#fcd34d",
                 backdropFilter: "blur(8px)",
               }}
             >
-              <Sparkles size={14} />
+              <Sparkles size={12} />
               FAIZAL UNPLUGGED LAB
             </div>
             <h1
               style={{
-                marginTop: "8px",
+                marginTop: "6px",
                 marginBottom: 0,
-                fontSize: "28px",
+                fontSize: "22px",
                 fontWeight: 700,
                 letterSpacing: "-0.02em",
               }}
             >
               Relativistic Black Hole
             </h1>
-            <p style={{ marginTop: "2px", fontSize: "12px", color: "#a1a1aa" }}>
-              Drag to orbit · Scroll or pinch to zoom
+            <p style={{ marginTop: "2px", fontSize: "11px", color: "#a1a1aa" }}>
+              Drag to orbit · Pinch to zoom
             </p>
           </div>
 
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(3, minmax(90px, 1fr))",
-              gap: "12px",
-              borderRadius: "12px",
+              gridTemplateColumns: "repeat(3, minmax(72px, 1fr))",
+              gap: "8px",
+              borderRadius: "10px",
               border: "1px solid rgba(255,255,255,0.12)",
               backgroundColor: "rgba(9,9,11,0.65)",
-              padding: "10px 16px",
+              padding: "8px 12px",
               backdropFilter: "blur(12px)",
             }}
           >
             <div>
-              <p style={{ margin: 0, fontSize: "10px", textTransform: "uppercase", color: "#a1a1aa" }}>
-                Event Horizon
+              <p style={{ margin: 0, fontSize: "9px", textTransform: "uppercase", color: "#a1a1aa" }}>
+                Horizon
               </p>
-              <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "14px", fontWeight: 600, color: "#fbbf24" }}>
+              <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "12px", fontWeight: 600, color: "#fbbf24" }}>
                 {rsKm.toFixed(1)} km
               </p>
             </div>
             <div>
-              <p style={{ margin: 0, fontSize: "10px", textTransform: "uppercase", color: "#a1a1aa" }}>
-                Photon Sphere
+              <p style={{ margin: 0, fontSize: "9px", textTransform: "uppercase", color: "#a1a1aa" }}>
+                Photon
               </p>
-              <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "14px", fontWeight: 600, color: "#f4f4f5" }}>
+              <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "12px", fontWeight: 600, color: "#f4f4f5" }}>
                 {photonSphereKm.toFixed(1)} km
               </p>
             </div>
             <div>
-              <p style={{ margin: 0, fontSize: "10px", textTransform: "uppercase", color: "#a1a1aa" }}>
-                ISCO Limit
+              <p style={{ margin: 0, fontSize: "9px", textTransform: "uppercase", color: "#a1a1aa" }}>
+                ISCO
               </p>
-              <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "14px", fontWeight: 600, color: "#f4f4f5" }}>
+              <p style={{ margin: "2px 0 0", fontFamily: "monospace", fontSize: "12px", fontWeight: 600, color: "#f4f4f5" }}>
                 {iscoKm.toFixed(1)} km
               </p>
             </div>
@@ -381,18 +383,18 @@ export default function RealisticBlackHole() {
       {/* Bottom Floating Control Panel */}
       <div
         style={{
-          position: "absolute",
-          bottom: "20px",
-          left: "16px",
-          right: "16px",
-          zIndex: 10,
+          position: "fixed",
+          bottom: "max(16px, env(safe-area-inset-bottom))",
+          left: "12px",
+          right: "12px",
+          zIndex: 20,
           margin: "0 auto",
           maxWidth: "520px",
           borderRadius: "16px",
           border: "1px solid rgba(255,255,255,0.12)",
-          backgroundColor: "rgba(9,9,11,0.78)",
-          padding: "16px",
-          boxShadow: "0 20px 50px rgba(0,0,0,0.6)",
+          backgroundColor: "rgba(9,9,11,0.82)",
+          padding: "14px",
+          boxShadow: "0 20px 50px rgba(0,0,0,0.65)",
           backdropFilter: "blur(16px)",
         }}
       >
@@ -400,11 +402,11 @@ export default function RealisticBlackHole() {
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(3, 1fr)",
-            gap: "16px",
+            gap: "12px",
           }}
         >
           <div>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", marginBottom: "6px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10px", marginBottom: "4px" }}>
               <span style={{ color: "#d4d4d8" }}>Mass</span>
               <span style={{ fontFamily: "monospace", color: "#fbbf24" }}>{solarMasses} M☉</span>
             </div>
@@ -419,8 +421,8 @@ export default function RealisticBlackHole() {
           </div>
 
           <div>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", marginBottom: "6px" }}>
-              <span style={{ color: "#d4d4d8" }}>Spin Velocity</span>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10px", marginBottom: "4px" }}>
+              <span style={{ color: "#d4d4d8" }}>Spin</span>
               <span style={{ fontFamily: "monospace", color: "#fbbf24" }}>{spinSpeed.toFixed(1)}×</span>
             </div>
             <input
@@ -435,8 +437,8 @@ export default function RealisticBlackHole() {
           </div>
 
           <div>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", marginBottom: "6px" }}>
-              <span style={{ color: "#d4d4d8" }}>Lensing Glow</span>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10px", marginBottom: "4px" }}>
+              <span style={{ color: "#d4d4d8" }}>Lensing</span>
               <span style={{ fontFamily: "monospace", color: "#fbbf24" }}>{(lensingIntensity * 100).toFixed(0)}%</span>
             </div>
             <input
@@ -451,7 +453,7 @@ export default function RealisticBlackHole() {
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "14px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "12px" }}>
           <button
             onClick={() => {
               setSolarMasses(15);

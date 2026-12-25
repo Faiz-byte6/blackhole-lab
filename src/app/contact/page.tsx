@@ -29,8 +29,8 @@ export default function ContactPage() {
           <div style={{ padding: "18px", borderRadius: "14px", border: "1px solid rgba(255,255,255,0.12)", backgroundColor: "rgba(255,255,255,0.03)" }}>
             <h2 style={{ fontSize: "16px", color: "#fbbf24", margin: "0 0 6px" }}>Email</h2>
             <p style={{ margin: 0, fontSize: "14px", color: "#d4d4d8" }}>
-  Email me at:{" "}
-  <a href="khalidkaif317@gmail.com" style={{ color: "#38bdf8" }}>
+  Email me at:{""}
+  <a href="mailto:khalidkaif317@gmail.com" style={{ color: "#38bdf8" }}>
     khalidkaif317@gmail.com
   </a>
 </p>

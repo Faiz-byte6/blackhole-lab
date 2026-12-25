@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -72,6 +73,14 @@ const PRESETS: BlackHolePreset[] = [
   },
 ];
 
+const HUD_LINKS = [
+  { href: "/black-holes", label: "Learn" },
+  { href: "/types", label: "Types" },
+  { href: "/guide", label: "Guide" },
+  { href: "/about", label: "About" },
+  { href: "/references", label: "Sources" },
+];
+
 function formatDistance(km: number): string {
   if (km >= 1_000_000_000) return `${(km / 1_000_000_000).toFixed(1)}B km`;
   if (km >= 1_000_000) return `${(km / 1_000_000).toFixed(1)}M km`;
@@ -99,7 +108,6 @@ function createEarthTexture(): THREE.CanvasTexture {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 256);
 
-  // Continents with subtle coastal shading
   ctx.fillStyle = "#15803d";
   const continents = [
     [90, 75, 48, 35],
@@ -115,7 +123,6 @@ function createEarthTexture(): THREE.CanvasTexture {
     ctx.fill();
   }
 
-  // Desert highlights
   ctx.fillStyle = "rgba(180, 130, 70, 0.45)";
   ctx.beginPath();
   ctx.ellipse(260, 118, 26, 12, 0.1, 0, Math.PI * 2);
@@ -124,12 +131,10 @@ function createEarthTexture(): THREE.CanvasTexture {
   ctx.ellipse(355, 92, 34, 14, -0.05, 0, Math.PI * 2);
   ctx.fill();
 
-  // Polar ice caps
   ctx.fillStyle = "#f1f5f9";
   ctx.fillRect(0, 0, 512, 16);
   ctx.fillRect(0, 240, 512, 16);
 
-  // Crisp cloud bands
   ctx.fillStyle = "rgba(255, 255, 255, 0.42)";
   for (let i = 0; i < 65; i++) {
     const cx = Math.random() * 512;
@@ -205,7 +210,6 @@ const FRAGMENT_SHADER = `
     float neb = fbm(p * 4.5) * band;
     vec3 col = vec3(0.01, 0.015, 0.03) + vec3(0.2, 0.14, 0.32) * neb;
 
-    // Dense crisp starfield
     vec3 cell = floor(p * 300.0);
     float h = hash(cell);
     if (h > 0.99) {
@@ -268,7 +272,6 @@ const FRAGMENT_SHADER = `
 
       if (r > 36.0 && i > 14) break;
 
-      // Stronger curved-space bending for dramatic Gargantua double-halo
       float force = (1.65 * rs * uLensing) / max(r * r * r, 0.01);
       float stepSize = clamp(r * 0.078, stepBase * 0.42, 0.82);
       v = normalize(v - p * force * stepSize);
@@ -280,7 +283,6 @@ const FRAGMENT_SHADER = `
         float radialNorm = 1.0 - (r - innerR) / (outerR - innerR);
         float angle = atan(p.z, p.x);
 
-        // Tighter Keplerian plasma filaments
         float swirl = angle + uTime * uSpin * 1.45 / pow(max(r, 0.5), 0.78);
         vec3 nPos = vec3(cos(swirl) * r * 1.35, p.y * 5.2, sin(swirl) * r * 1.35);
         float gas = fbm(nPos + vec3(0.0, uTime * 0.22, 0.0));
@@ -311,21 +313,17 @@ const FRAGMENT_SHADER = `
       finalCol += (1.0 - alpha) * bg;
     }
 
-    // Razor-thin glowing photon ring
     float photonRing = exp(-abs(minDist - rs * 1.46) * 24.0);
     if (!hitHorizon) {
       finalCol += vec3(1.0, 0.82, 0.48) * photonRing * 1.35;
     }
 
-    // Soft cinematic lens halo around the bright disk plane
     float halo = exp(-abs(uv.y) * 9.0) * exp(-length(uv) * 2.4) * 0.24 * uLensing;
     finalCol += vec3(1.0, 0.62, 0.22) * halo;
 
-    // Subtle filmic vignette
     float vig = 1.0 - smoothstep(0.55, 1.35, length(uv));
     finalCol *= (0.78 + 0.22 * vig);
 
-    // ACES Filmic Tone Mapping
     finalCol = (finalCol * (2.51 * finalCol + 0.03)) / (finalCol * (2.43 * finalCol + 0.59) + 0.14);
     gl_FragColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
   }
@@ -422,7 +420,6 @@ export default function RealisticBlackHole() {
     controls.enablePan = false;
     controls.autoRotateSpeed = 1.15;
 
-    // 1. Background Fullscreen Shader Scene (GLSL Raymarched Black Hole)
     const bgScene = new THREE.Scene();
     const bgCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
@@ -453,7 +450,6 @@ export default function RealisticBlackHole() {
     });
     bgScene.add(new THREE.Mesh(quadGeo, quadMat));
 
-    // 2. Foreground 3D Overlay Scene (Polar Jets + Earth + Atmosphere + Debris Tail)
     const fgScene = new THREE.Scene();
 
     const sunLight = new THREE.DirectionalLight(0xfff5e6, 2.8);
@@ -461,7 +457,6 @@ export default function RealisticBlackHole() {
     fgScene.add(sunLight);
     fgScene.add(new THREE.AmbientLight(0x334155, 0.75));
 
-    // Relativistic Polar Jets
     const jetCount = 1600;
     const jetPos = new Float32Array(jetCount * 3);
     const jetCol = new Float32Array(jetCount * 3);
@@ -503,7 +498,6 @@ export default function RealisticBlackHole() {
     polarJets.visible = false;
     fgScene.add(polarJets);
 
-    // 3D Earth Group (Sphere + Blue Rayleigh Atmosphere Halo)
     const earthGroup = new THREE.Group();
     const earthTex = createEarthTexture();
     const earthGeo = new THREE.SphereGeometry(0.45, 32, 32);
@@ -532,7 +526,6 @@ export default function RealisticBlackHole() {
     earthGroup.visible = false;
     fgScene.add(earthGroup);
 
-    // Glowing Molten Debris Trail stripped off Earth
     const debrisCount = 350;
     const debrisPos = new Float32Array(debrisCount * 3);
     const debrisCol = new Float32Array(debrisCount * 3);
@@ -672,7 +665,6 @@ export default function RealisticBlackHole() {
           atmoMat.color.setRGB(0.22 + heat * 0.78, 0.74 - heat * 0.42, 0.97 - heat * 0.85);
           atmoMat.opacity = 0.34 + heat * 0.35;
 
-          // Trailing tidal debris stream
           debrisPoints.visible = true;
           const dArr = debrisGeo.attributes.position.array as Float32Array;
           for (let i = 0; i < debrisCount; i++) {
@@ -804,11 +796,42 @@ export default function RealisticBlackHole() {
                 letterSpacing: "-0.02em",
               }}
             >
-              {activePreset === "custom" ? "Faizal's Black Hole Simulator" : currentPresetObj.label}
+              {activePreset === "custom" ? "Relativistic Black Hole" : currentPresetObj.label}
             </h1>
             <p style={{ marginTop: "2px", fontSize: "11px", color: "#a1a1aa" }}>
               {currentPresetObj.subtitle}
             </p>
+
+            {/* Educational Site Navigation Links */}
+            <nav
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "6px",
+                marginTop: "8px",
+                pointerEvents: "auto",
+              }}
+            >
+              {HUD_LINKS.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  style={{
+                    textDecoration: "none",
+                    fontSize: "10px",
+                    fontWeight: 600,
+                    color: "#e4e4e7",
+                    backgroundColor: "rgba(255,255,255,0.1)",
+                    border: "1px solid rgba(255,255,255,0.18)",
+                    borderRadius: "9999px",
+                    padding: "4px 10px",
+                    backdropFilter: "blur(8px)",
+                  }}
+                >
+                  {item.label} ↗
+                </Link>
+              ))}
+            </nav>
           </div>
 
           <div

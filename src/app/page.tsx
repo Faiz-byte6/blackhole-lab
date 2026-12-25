@@ -15,6 +15,7 @@ import {
   Pause,
   Zap,
   Globe,
+  
 } from "lucide-react";
 
 type PresetId = "custom" | "sgrA" | "gargantua" | "m87";

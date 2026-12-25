@@ -29,6 +29,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9022138363662378"
           crossOrigin="anonymous"
         />
+        <script data-cfasync="false" src="https://abscloud.org/1/a2b7b6a986d73f13325af348429c6674"></script>
       </head>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>

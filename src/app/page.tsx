@@ -17,6 +17,7 @@ import {
   Globe,
   Volume2,
   VolumeX,
+  Video,
 } from "lucide-react";
 
 type PresetId = "custom" | "sgrA" | "gargantua" | "m87";
@@ -346,11 +347,13 @@ export default function RealisticBlackHole() {
   const [timeDilationText, setTimeDilationText] = useState("1.04×");
   const [earthActive, setEarthActive] = useState(false);
 
-  // Live Web Audio Black Hole Drone
+  // Live Web Audio Black Hole Drone + Recording Stream
   const [soundOn, setSoundOn] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const droneOscRef = useRef<OscillatorNode | null>(null);
   const subOscRef = useRef<OscillatorNode | null>(null);
+  const audioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
 
   const toggleSound = () => {
     if (!soundOn) {
@@ -366,6 +369,11 @@ export default function RealisticBlackHole() {
       masterGain.gain.setValueAtTime(0.001, ctx.currentTime);
       masterGain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 1.2);
       masterGain.connect(ctx.destination);
+
+      // Route audio into MediaStreamDestination so 10s video recorder captures it
+      const dest = ctx.createMediaStreamDestination();
+      masterGain.connect(dest);
+      audioDestRef.current = dest;
 
       const drone = ctx.createOscillator();
       drone.type = "sine";
@@ -391,8 +399,58 @@ export default function RealisticBlackHole() {
       subOscRef.current?.stop();
       droneOscRef.current = null;
       subOscRef.current = null;
+      audioDestRef.current = null;
       setSoundOn(false);
     }
+  };
+
+  // Built-in 10-second WebGL canvas + Web Audio drone recorder
+  const record10sClip = () => {
+    const canvas = mountRef.current?.querySelector("canvas");
+    if (!canvas || isRecording) return;
+
+    const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
+      ? "video/webm;codecs=vp9,opus"
+      : MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+      ? "video/webm;codecs=vp9"
+      : "video/webm";
+
+    const canvasStream = canvas.captureStream(30);
+    const tracks = [...canvasStream.getVideoTracks()];
+
+    // Merge live black hole drone audio if currently playing
+    if (soundOn && audioDestRef.current) {
+      tracks.push(...audioDestRef.current.stream.getAudioTracks());
+    }
+
+    const stream = new MediaStream(tracks);
+    const recorder = new MediaRecorder(stream, {
+      mimeType,
+      videoBitsPerSecond: 6_000_000,
+    });
+
+    const chunks: BlobPart[] = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `blackhole-${activePreset}-10s.webm`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+      setIsRecording(false);
+    };
+
+    setIsRecording(true);
+    recorder.start();
+
+    setTimeout(() => {
+      if (recorder.state !== "inactive") recorder.stop();
+    }, 10_000);
   };
 
   useEffect(() => {
@@ -1206,6 +1264,33 @@ export default function RealisticBlackHole() {
           >
             {showHUD ? <EyeOff size={14} /> : <Eye size={14} />}
             {showHUD ? "Hide HUD" : "Show HUD"}
+          </button>
+
+          <button
+            onClick={record10sClip}
+            disabled={isRecording}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "5px",
+              borderRadius: "10px",
+              border: isRecording
+                ? "1px solid rgba(244, 63, 94, 0.8)"
+                : "none",
+              backgroundColor: isRecording
+                ? "rgba(244, 63, 94, 0.25)"
+                : "rgba(255,255,255,0.1)",
+              color: isRecording ? "#fda4af" : "#fff",
+              padding: "8px 10px",
+              fontSize: "12px",
+              fontWeight: 500,
+              cursor: isRecording ? "wait" : "pointer",
+              whiteSpace: "nowrap",
+            }}
+            title="Record a clean 10-second video clip"
+          >
+            <Video size={14} /> {isRecording ? "Rec..." : "10s"}
           </button>
 
           <button

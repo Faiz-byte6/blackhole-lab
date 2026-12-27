@@ -26,6 +26,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
        <meta name="monetag"
        content="790a37d53c4cb0ffa465d025a82b21a1"></meta>
+       <script src="https://quge5.com//88/tag.min.js" data-zone="328421" async data-cfasync="false"></script>
       </head>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>

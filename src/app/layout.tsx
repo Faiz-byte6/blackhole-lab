@@ -24,7 +24,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <head>
-        
+       <meta name="monetag"
+       content="790a37d53c4cb0ffa465d025a82b21a1"></meta>
       </head>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
